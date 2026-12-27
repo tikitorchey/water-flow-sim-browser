@@ -125,3 +125,20 @@ export function createTerrain(presetId, n = GRID) {
   }
   return { n, rock, offset, vary, erod, tan, rockIds };
 }
+
+/** ゆるい斜面に、林のまとまりを作りながら木を並べる。[x, y, 大きさ, 色のむら] の並び */
+export function plantTrees(terrain, seed = 5) {
+  const { n, rock } = terrain, trees = [];
+  for (let y = 3; y < n - 3; y++) {
+    for (let x = 3; x < n - 3; x++) {
+      const i = y * n + x;
+      const slope = Math.hypot(rock[i + 1] - rock[i - 1], rock[i + n] - rock[i - n]) / 2;
+      const grove = smooth(0.5, 0.68, fbm(x / 17, y / 17, seed, 3));
+      const chance = 0.32 * grove * smooth(0.85, 0.4, slope) * smooth(44, 26, rock[i]) + 0.004;
+      if (slope > 0.9 || hash(x, y, seed + 1) > chance) continue;
+      trees.push(x + 0.8 * (hash(x, y, seed + 2) - 0.5), y + 0.8 * (hash(x, y, seed + 3) - 0.5),
+        1.3 + 1.3 * hash(x, y, seed + 4), hash(x, y, seed + 5));
+    }
+  }
+  return new Float32Array(trees);
+}
