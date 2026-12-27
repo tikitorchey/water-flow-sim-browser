@@ -46,6 +46,11 @@ npm test    # 計算部分の自動テスト
 | `src/benchmarks.js` / `src/sediment-benchmarks.js` | 理論解との比較。テストと実験室の両方で使う |
 | `src/lab.js` / `src/lab-worker.js` | 水の実験室の画面と計算役 |
 | `src/sediment-lab.js` / `src/sediment-lab-worker.js` / `src/sediment-scenes.js` | 土砂の実験室の画面、計算役、地形 |
+| `src/axiflow.js` | 縦の断面（半径と高さ）で解く水の計算。滝の噴流や穴の中の渦のため。`water.js` とは独立 |
+| `src/grinding.js` | 水中の砂利の動きと、砂利が岩を削る計算 |
+| `src/detail-scenes.js` / `src/detail-benchmarks.js` | 滝つぼと甌穴の設定、理論・実験・野外の実測との比較 |
+| `src/detail-lab.js` / `src/detail-lab-worker.js` | 小さな地形の実験室の画面と計算役 |
+| `tools/pool-experiment.mjs` / `tools/pothole-survey.mjs` | 滝つぼの水槽実験（Scheingross et al., 2017）と同じ条件での計算、甌穴の大きさの調査 |
 | `tools/fan-experiment.mjs` | 扇状地の水槽実験（Whipple et al., 1998）と同じ条件での計算 |
 
 ## 本格化の進め方
@@ -60,6 +65,13 @@ npm test    # 計算部分の自動テスト
 以前は最大1.8倍急でした。原因は、数mmの水膜では乱れより水の粘り気が効くこと（`water.js` の `viscosity`）と、急な坂では粒が動きやすくなること（`sediment.js` の `grip`）を省いていたことです。
 細かい砂で残る緩さは、水がマス（7 cm）より細い川筋に集まれず、薄く広がりすぎるためです。マスを3.5 cmにすると実験に近づきます。
 比較は勾配が落ち着くまで計算してから行ってください。途中で測ると、始めの地形の影響が残ります。
+
+### 小さな地形（滝つぼ・甌穴）
+
+`axiflow.js` は、軸のまわりに同じ形が続くと仮定して、水の質量と3方向の運動量の保存を解きます。乱れは1つの渦粘性で代表させます。
+`grinding.js` は砂利を粒として追い、岩に当たるたびに、勢い（質量 × 速さの2乗）に比例した体積をその場所の岩から減らします。係数は Scheingross & Lamb（2017）の値で、調整していません。
+岩が減る速さだけを早回しします。倍率は、砂利の出入りが釣り合い、1回の衝突で減る岩がマスより十分小さくなるように自動で決まります。マスは石の直径以下にしてください。粗いと、石より細い穴が掘れてしまいます。
+甌穴の渦は、速さと大きさを外から与えます。
 
 ## 最初のプロトの計算の考え方
 

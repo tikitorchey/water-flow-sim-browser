@@ -10,7 +10,7 @@ export const DEV = [
   { id: 'sediment-lab', name: '土砂の実験室', note: '砂利・砂・泥がどこに積もるかを、理論解や水槽実験と比べながら確かめる', page: 'sediment-lab.html' },
   { id: 'rock-lab', name: '岩の実験室' },
   { id: 'slope-lab', name: '斜面・岸・雨の実験室' },
-  { id: 'detail-lab', name: '小さな地形の実験室' },
+  { id: 'detail-lab', name: '小さな地形の実験室', note: '滝つぼと甌穴が掘れる様子を、水槽実験や野外の実測と比べながら確かめる', page: 'detail-lab.html' },
 ];
 
 /** # の値から、開く画面を決める。知らない値や準備中のものはメニューに戻す */
