@@ -1,7 +1,7 @@
 // 土砂の計算を、理論解や水槽実験と比べる試験。テスト（Node）と実験室の両方から使う。
 
-import { bedload, fallSpeed, Sediment } from './sediment.js';
-import { GRAVITY as g, Water } from './water.js';
+import { bedload, CRITICAL, fallSpeed, grip, QUARTZ, Sediment, suspended } from './sediment.js';
+import { GRAVITY as g, VISCOSITY, Water } from './water.js';
 
 const WALL = { type: 'wall' };
 const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -15,7 +15,10 @@ function flume({ nx, dx, bed, manning, west, east = { type: 'open' }, sediment }
 const row = (n, f) => Array.from({ length: n }, (_, x) => f(x));
 
 /** 流量 q（m²/s）の水が、勾配 slope の一様な川で運ぶ土砂（m²/s） */
-const capacity = (q, slope, manning, d) => bedload(g * (q * manning / Math.sqrt(slope)) ** 0.6 * slope, d);
+const capacity = (q, slope, manning, d) => {
+  const stress = g * (q * manning / Math.sqrt(slope)) ** 0.6 * slope, reynolds = (Math.sqrt(QUARTZ * g * d) * d / VISCOSITY) ** 0.6;
+  return bedload(stress, d, QUARTZ, CRITICAL, grip(slope, 0.6)) + q * suspended(stress, fallSpeed(d), reynolds);
+};
 /** それがちょうど supply になる勾配 */
 function balanced(q, supply, manning, d) {
   let a = 1e-5, b = 0.5;
@@ -47,8 +50,8 @@ export const SEDIMENT_BENCHMARKS = {
   slope: {
     name: '川が選ぶ勾配', limit: 0.05, axis: '川底の高さ（m）',
     about: '勾配1.2%で作った砂利の川に、一定の水と砂利を流し続ける。川は自分で掘り下げ、送られてくる砂利をちょうど運べる勾配に落ち着く。',
-    run({ haste = 20 } = {}) {
-      const nx = 40, dx = 10, q = 3, supply = 0.003, manning = 0.04, size = 0.03, start = 0.012;
+    run({ haste = 20, supply = 0.003, start = 0.012 } = {}) {
+      const nx = 40, dx = 10, q = 3, manning = 0.04, size = 0.03;
       const { w, s } = flume({ nx, dx, bed: () => 0, manning, west: { type: 'fixed', flow: q }, sediment: { grains: [{ size }], haste } });
       s.cover((x) => (nx - 1 - x) * dx * start, [1]);
       const h = (q * manning / Math.sqrt(start)) ** 0.6;

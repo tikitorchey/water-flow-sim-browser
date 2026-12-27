@@ -4,31 +4,36 @@
 //   1. 土砂は増えも減りもしない（粒の大きさごとに）。
 //   2. 水は、流れの強さで決まる量まで土砂を運べる。足りなければ川底から巻き上げ、多すぎれば積もらせる。
 //   3. 粒は、水中を沈む速さでしか川底に戻れない。だから泥は遠くまで流れ、砂利はすぐに止まる。
-//   4. 転がる粒は重力で低い方へ寄り、急すぎる堆積物は崩れる。
+//   4. 転がる粒は重力に引かれる。下り坂では動きやすく、横に傾いた所では低い方へ寄る。急すぎる堆積物は崩れる。
 // 「扇状地」「三角州」「粒の選り分け」という処理はない。
 //
 // 使っている実験式
 //   転がる土砂（掃流砂）: Wong & Parker (2006)      q* = 3.97 (τ* − 0.0495)^1.5
+//   坂での補正          : 斜面に沿う重力のぶん、動き出す力は (1 − S/tanφ) 倍に下がり（Chiew & Parker, 1994）、
+//                         運ばれる量は 1/(1 − S/tanφ) 倍に増える（Bagnold, 1966）。S は流れの向きの川底の勾配
 //   浮く土砂（浮遊砂）  : Garcia & Parker (1991)     川底近くの濃度。鉛直分布は Rouse の式
 //   沈む速さ            : Ferguson & Church (2004)
 
-import { DRY, GRAVITY as g } from './water.js';
+import { DRY, GRAVITY as g, VISCOSITY as NU } from './water.js';
 
 /** 石英の粒の、水中での比重（2.65 − 1） */
 export const QUARTZ = 1.65;
-const NU = 1e-6; // 水の動粘性係数（m²/s）
 export const CRITICAL = 0.0495; // 粒が動き出すシールズ数
 const KARMAN = 0.41;
+const minmod = (a, b) => (a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b);
 
 /** 粒が静かな水の中を沈む速さ（m/s） */
 export function fallSpeed(d, excess = QUARTZ) {
   return (excess * g * d * d) / (18 * NU + Math.sqrt(0.75 * excess * g * d ** 3));
 }
 
-/** 川底を転がる土砂の量（m²/s）。stress は摩擦速度の2乗（m²/s²） */
-export function bedload(stress, d, excess = QUARTZ, critical = CRITICAL) {
-  const over = stress / (excess * g * d) - critical;
-  return over > 0 ? 3.97 * over * Math.sqrt(over) * Math.sqrt(excess * g * d) * d : 0;
+/** 坂で粒を引き止める力が、平らな所の何倍か。slope は流れの向きの下り勾配（上りは負）。安息角の手前で下限を置く */
+export const grip = (slope, repose) => Math.max(0.1, 1 - slope / repose);
+
+/** 川底を転がる土砂の量（m²/s）。stress は摩擦速度の2乗（m²/s²）、hold は grip の値 */
+export function bedload(stress, d, excess = QUARTZ, critical = CRITICAL, hold = 1) {
+  const over = stress / (excess * g * d) - critical * hold;
+  return over > 0 ? (3.97 * over * Math.sqrt(over) * Math.sqrt(excess * g * d) * d) / hold : 0;
 }
 
 // 川底近く（水深の5%の高さ）の濃度を1としたときの、水深方向の平均濃度。Rouse 数 P の表
@@ -214,18 +219,20 @@ export class Sediment {
 
   /** 川底との出し入れ */
   exchange(dt) {
-    const { water: w, load, top, grains, layer, haste, densest, rolling, pull, wave, solid } = this;
-    const { h, hu, hv, row, fx, fy, stride: s } = w;
-    const n = grains.length, target = new Float64Array(n), rough = g * w.manning ** 2;
+    const { water: w, load, top, grains, layer, haste, densest, repose, rolling, pull, wave, solid } = this;
+    const { h, hu, hv, z, row, fx, fy, stride: s } = w;
+    const n = grains.length, target = new Float64Array(n), rough = g * w.manning ** 2, thick = 3 * w.viscosity;
     pull.fill(0);
     for (let y = 0; y < w.ny; y++) {
       for (let i = w.at(row.lo[y], y), end = w.at(row.hi[y], y); i <= end; i++) {
         const d = h[i];
-        if (d > DRY) pull[i] = (rough * (hu[i] ** 2 + hv[i] ** 2)) / (d * d * Math.cbrt(d));
+        if (d <= DRY) continue;
+        const q2 = hu[i] ** 2 + hv[i] ** 2;
+        pull[i] = (thick * Math.sqrt(q2) + (rough * q2) / Math.cbrt(d)) / (d * d);
       }
     }
     for (let y = 0; y < w.ny; y++) {
-      for (let i = w.at(row.lo[y], y), end = w.at(row.hi[y], y); i <= end; i++) {
+      for (let x = row.lo[y], i = w.at(x, y), end = w.at(row.hi[y], y); i <= end; i++, x++) {
         const d = h[i];
         rolling[i] = wave[i] = 0;
         let have = 0, any = 0;
@@ -259,17 +266,21 @@ export class Sediment {
             spread = Math.sqrt(spread / have);
           }
           const e1 = n > 1 ? Math.exp(0.1 * Math.LN2 * mean) : 1, e2 = e1 * e1, e8 = e2 * e2 * e2 * e2;
+          // 流れの向きの川底の勾配。上流側と下流側の落差のうち緩い方を使う（段差の縁を、坂と見誤らないため）
+          const fallX = x > 0 && x < w.nx - 1 ? minmod(z[i - 1] - z[i], z[i] - z[i + 1]) : 0;
+          const fallY = y > 0 && y < w.ny - 1 ? minmod(z[i - s] - z[i], z[i] - z[i + s]) : 0;
+          const hold = grip((hu[i] * fallX + hv[i] * fallY) / flow / w.dx, repose);
           const blend = Math.max(0.1, 1 - 0.288 * spread), cover = Math.max(have, layer);
           for (let k = 0; k < n; k++) {
             const share = top[k][i] / cover;
             if (share <= 0) continue;
             const G = grains[k];
             const critical = n > 1 ? G.hide * e8 * e1 : CRITICAL;
-            const roll = share * bedload(stress, G.size, G.excess, critical);
+            const roll = share * bedload(stress, G.size, G.excess, critical, hold);
             if (roll > 0) rolling[i] += roll * Math.sqrt((critical * G.excess * g * G.size) / stress);
             const float = share * suspended(stress, G.fall, n > 1 ? G.reynolds * G.lift / e2 : G.reynolds, blend);
             const shields = stress / (G.excess * g * G.size);
-            if (roll > 0) gain += (3 * roll * shields) / (shields - critical);
+            if (roll > 0) gain += (3 * roll * shields) / (shields - critical * hold);
             gain += 6 * float * flow;
             target[k] = roll / flow + float;
             sum += target[k];
@@ -299,7 +310,6 @@ export class Sediment {
   roll(dt) {
     const { water: w, rolling, wave, top, haste, solid, layer, repose } = this, { hu, hv, z, row, stride, nx, ny } = w;
     const f = (dt * haste) / w.dx ** 2 / repose, r = (0.5 * dt * solid) / w.dx, most = 0.2 * solid;
-    const minmod = (a, b) => (a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b);
     for (let y = 0; y < ny; y++) {
       for (let x = row.lo[y], i = w.at(x, y); x <= row.hi[y]; x++, i++) {
         for (let d = 0; d < 2; d++) {

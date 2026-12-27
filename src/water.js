@@ -9,11 +9,14 @@
 //   マスの境目の流束: HLL 法。波の速さから上流・下流の影響を決めるので、急流も段波も同じ式で扱える
 //   川底の段差:       静水圧再構成（Audusse et al., 2004）。静かな湖が勝手に動き出さない
 //   精度:             空間2次（minmod 制限つき MUSCL）、時間2次（Heun 法）
-//   摩擦:             マニング則。水が薄くても発散しないよう陰的に解く
+//   摩擦:             マニング則（乱れた流れ）＋ 粘性の摩擦 3νu/h（層流の薄い水膜の厳密解）。陰的に解く。
+//                     深い川では粘性の項は無視できるほど小さく、数mmの水膜や水槽実験の縮尺でだけ効く
 
 export const GRAVITY = 9.81;
 /** これより浅いマスは乾いているとみなし、流速を0にする（m） */
 export const DRY = 1e-6;
+/** 水の動粘性係数（m²/s、20℃） */
+export const VISCOSITY = 1e-6;
 /** 計算領域の外側に置く仮のマスの数 */
 const PAD = 2;
 
@@ -27,12 +30,13 @@ export class Water {
    * @param {number} o.dx 1マスの大きさ（m）
    * @param {ArrayLike<number>} o.bed 川底の高さ（m）。長さ nx*ny
    * @param {number} [o.manning] マニングの粗度係数（s/m^(1/3)）。自然の川で 0.03〜0.05 ほど
+   * @param {number} [o.viscosity] 動粘性係数（m²/s）。0 にするとマニング則だけになる
    * @param {{west?:object, east?:object, north?:object, south?:object}} [o.edges]
    *   縁の条件。{type:'open'} 流れ出る / {type:'wall'} 壁 /
    *   {type:'fixed', depth?, flow?} 水深や、内向きの流量（m²/s）を決める。省くと open
    */
-  constructor({ nx, ny, dx, bed, manning = 0.035, edges = {}, cfl = 0.45 }) {
-    Object.assign(this, { nx, ny, dx, manning, cfl });
+  constructor({ nx, ny, dx, bed, manning = 0.035, viscosity = VISCOSITY, edges = {}, cfl = 0.45 }) {
+    Object.assign(this, { nx, ny, dx, manning, viscosity, cfl });
     this.edges = { west: { type: 'open' }, east: { type: 'open' }, north: { type: 'open' }, south: { type: 'open' }, ...edges };
     this.stride = nx + 2 * PAD;
     const size = (this.size = this.stride * (ny + 2 * PAD));
@@ -226,16 +230,16 @@ export class Water {
     dh.fill(0); dhu.fill(0); dhv.fill(0);
     const out = this.sweep(this.row, nx, 1, (l) => this.at(0, l), hu, hv, dhu, dhv, this.fx, 0.5 * dt)
       + this.sweep(this.col, ny, stride, (l) => this.at(l, 0), hv, hu, dhv, dhu, this.fy, 0.5 * dt);
-    const rough = dt * GRAVITY * this.manning ** 2;
+    const rough = dt * GRAVITY * this.manning ** 2, thick = 3 * dt * this.viscosity;
     for (let y = 0; y < ny; y++) {
       for (let i = this.at(row.lo[y], y), end = this.at(row.hi[y], y); i <= end; i++) {
         const d = h[i] + dt * (dh[i] + rain[i]);
         if (d <= DRY) { h[i] = Math.max(0, d); hu[i] = hv[i] = 0; continue; }
         let a = hu[i] + dt * dhu[i], b = hv[i] + dt * dhv[i];
-        if (rough > 0) {
-          // 摩擦を引いた後の流量 Q は、Q + k Q² = 引く前の流量 を満たす
-          const k = rough / (d * d * Math.cbrt(d));
-          const f = 2 / (1 + Math.sqrt(1 + 4 * k * Math.sqrt(a * a + b * b)));
+        if (rough > 0 || thick > 0) {
+          // 摩擦を引いた後の流量 Q は、m Q + k Q² = 引く前の流量 を満たす。m が粘性、k が乱れによる摩擦
+          const k = rough / (d * d * Math.cbrt(d)), m = 1 + thick / (d * d);
+          const f = 2 / (m + Math.sqrt(m * m + 4 * k * Math.sqrt(a * a + b * b)));
           a *= f; b *= f;
         }
         h[i] = d; hu[i] = a; hv[i] = b;

@@ -16,6 +16,12 @@ test('早回しの倍率を変えても、川が選ぶ勾配は変わらない',
   assert.ok(Math.abs(slow / fast - 1) < 0.02, `${slow} / ${fast}`);
 });
 
+test('急な坂では、坂の効果を含む理論どおりの勾配に落ち着く', () => {
+  const { slope, want } = SEDIMENT_BENCHMARKS.slope.run({ supply: 0.2, start: 0.1, haste: 5 });
+  assert.ok(want > 0.1, String(want));
+  assert.ok(Math.abs(slope / want - 1) < 0.05, `${slope} / ${want}`);
+});
+
 test('粒は大きいほど速く沈み、弱い流れでは転がらない', () => {
   assert.ok(fallSpeed(0.03) > fallSpeed(0.0005) && fallSpeed(0.0005) > fallSpeed(0.00003));
   assert.equal(bedload(0.01, 0.03), 0);
