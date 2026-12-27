@@ -38,21 +38,38 @@ button[aria-pressed=true] { background: var(--water); color: #0c2529; font-weigh
 .pin::after { content: ""; position: absolute; left: 21px; top: 33px; width: 2px; height: 21px; background: #0c2529; }
 .pin.on::before { background: #fff; box-shadow: 0 0 0 4px var(--water); }
 
-header { position: fixed; inset: 0 0 auto; padding: 12px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; }
+header { position: fixed; align-items: start; inset: 0 0 auto; padding: 12px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; }
 header button { pointer-events: auto; }
 #mountain { font-weight: 700; font-size: 18px; }
 #mountain::after { content: ""; display: inline-block; margin: 0 0 3px 10px; border: 5px solid transparent; border-top-color: currentColor; border-bottom: 0; }
-.views { display: flex; gap: 8px; }
+.views { display: grid; gap: 8px; align-content: start; }
 
-#picker { position: fixed; z-index: 2; left: 12px; top: 64px; width: min(360px, calc(100% - 24px)); padding: 16px; border-radius: 14px; background: #f6f3ea; color: #1c2f33; }
-#picker h1 { font-size: 20px; line-height: 1.3; margin-bottom: 8px; }
+#picker, #book { position: fixed; z-index: 2; left: 12px; top: 64px; width: min(360px, calc(100% - 24px)); padding: 16px; border-radius: 14px; background: #f6f3ea; color: #1c2f33; max-height: calc(100% - 76px); overflow-y: auto; }
+#picker p, #book > p { font-size: 14px; color: #4a5c5f; }
+#picker h1, #book h1 { font-size: 20px; line-height: 1.3; margin-bottom: 8px; }
 #presets { display: grid; }
 #presets button { display: grid; padding: 12px 0; text-align: start; white-space: normal; background: none; color: inherit; border-radius: 0; border-top: 1px solid #d5d3c8; }
 #presets button:hover b { color: #0b6a72; }
 #presets span { font-size: 14px; color: #4a5c5f; }
-#closePicker { width: 100%; background: #1c2f33; }
+#closePicker, #closeBook { width: 100%; background: #1c2f33; }
 
-#hint { position: fixed; left: 50%; top: 76px; translate: -50%; width: max-content; max-width: calc(100% - 32px); text-align: center; font-size: 18px; font-weight: 700; text-shadow: 0 1px 8px var(--deep); pointer-events: none; }
+#hint { text-align: center; font-size: 18px; font-weight: 700; }
+#limits { margin: 8px 0 16px; }
+#limits button:not([aria-pressed=true]) { background: #dedbd0; color: inherit; }
+#entries { list-style: none; margin: 8px 0 12px; padding: 0; }
+#entries li { display: grid; gap: 4px; padding: 12px 0; border-top: 1px solid #d5d3c8; color: #66767a; }
+#entries .got { color: inherit; }
+#entries p { font-size: 15px; }
+#entries span { font-size: 13px; color: #4a5c5f; }
+#entries .got b { font-size: 18px; color: #0b6a72; }
+
+#found { position: fixed; z-index: 1; left: 12px; top: 64px; width: min(330px, calc(100% - 150px)); padding: 12px 14px; display: grid; gap: 8px; border-radius: 14px; background: #f6f3ea; color: #1c2f33; line-height: 1.35; }
+#found span { display: block; font-size: 13px; color: #4a5c5f; }
+#found button { background: #1c2f33; }
+
+header, footer, #pins, #found { transition: opacity .4s; }
+.watching :is(header, footer, #pins, #found) { opacity: 0; visibility: hidden; }
+
 #toast { position: fixed; left: 50%; top: 40%; translate: -50%; padding: 10px 16px; border-radius: 10px; background: #0c2529; pointer-events: none; }
 
 footer {
@@ -70,6 +87,14 @@ footer {
 #play { width: 60px; background: var(--ink); display: grid; place-items: center; }
 #play::before { content: ""; border: 10px solid transparent; border-left: 17px solid #0c2529; border-right: 0; }
 #play.on::before { width: 16px; height: 18px; border: solid #0c2529; border-width: 0 5px; }
+#power { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+#power i { flex: 1; height: 10px; border-radius: 5px; background: rgb(255 255 255 / .16); overflow: hidden; }
+#power b { display: block; height: 100%; background: var(--water); }
+#powerValue { width: 3ch; text-align: end; font-variant-numeric: tabular-nums; }
+button:disabled { opacity: .4; cursor: default; }
+#flows button { line-height: 1.2; }
+#flows small { display: block; font-size: 13px; font-weight: 500; }
+#flows small:empty { display: none; }
 #source, #cutRow, #legend { display: flex; align-items: center; gap: 10px; }
 #cutRow input { flex: 1; }
 #remove { background: none; padding: 0 4px; text-decoration: underline; text-underline-offset: 4px; }

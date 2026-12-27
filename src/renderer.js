@@ -3,8 +3,7 @@
 import { BASE_Z, ROCKS, TABLE_MIN, TABLE_SIZE, TABLE_STEP } from './terrain.js';
 import { LIGHT } from './engine.js';
 
-const COMMON = `#version 300 es
-precision highp float;
+const COMMON = `precision highp float;
 precision highp sampler2D;
 uniform sampler2D uA, uB, uOffset, uRocks;
 uniform vec3 uLight, uEye;
@@ -15,17 +14,27 @@ float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
+#ifdef FRAGMENT
 vec3 strata(float z, float offset, vec2 p) {
   float s = z + offset;
   vec3 c = texture(uRocks, vec2((s - TMIN) / TSTEP / TSIZE, .5)).rgb;
   // 層の中の細かい縞
-  float fine = noise(vec2(s * 5., 3.)) * .6 + noise(vec2(s * 14., 7.)) * .4;
+  // 遠目ではちらつくので、画素より細かくなる縞は消す
+  float w = fwidth(s);
+  float fine = mix(.5, noise(vec2(s * 5., 3.)), clamp(1.4 - w * 5., 0., 1.)) * .6 + mix(.5, noise(vec2(s * 14., 7.)), clamp(1.4 - w * 14., 0., 1.)) * .4;
   return c * (.84 + .26 * fine) * (.94 + .12 * noise(p * 1.7));
 }
+#endif
 vec3 tone(vec3 c) { return pow(clamp(c, 0., 1.), vec3(.94)); }
 `;
 
-const LAND_VS = `${COMMON}
+const VERTEX = `#version 300 es
+${COMMON}`;
+const FRAGMENT = `#version 300 es
+#define FRAGMENT
+${COMMON}`;
+
+const LAND_VS = `${VERTEX}
 uniform mat4 uView;
 uniform int uN;
 out vec3 vPos; out vec4 vA, vB; out vec3 vNormal; out float vOffset;
@@ -40,7 +49,7 @@ void main() {
   gl_Position = uView * vec4(vPos, 1.);
 }`;
 
-const LAND_FS = `${COMMON}
+const LAND_FS = `${FRAGMENT}
 in vec3 vPos; in vec4 vA, vB; in vec3 vNormal; in float vOffset;
 out vec4 color;
 void main() {
@@ -94,7 +103,7 @@ void main() {
   color = vec4(tone(lit), 1.);
 }`;
 
-const WALL_VS = `${COMMON}
+const WALL_VS = `${VERTEX}
 layout(location = 0) in vec4 aWall; // 格子 x, y, 上端か下端か, 面の番号
 uniform mat4 uView;
 uniform int uN;
@@ -112,7 +121,7 @@ void main() {
   gl_Position = uView * vec4(vPos, 1.);
 }`;
 
-const WALL_FS = `${COMMON}
+const WALL_FS = `${FRAGMENT}
 in vec3 vPos; in vec3 vTop; in float vOffset; flat in float vShade;
 out vec4 color;
 void main() {
@@ -124,6 +133,52 @@ void main() {
   color = vec4(tone(c * vShade), 1.);
 }`;
 
+// 木立。1本ずつ足元の地面を見て、削られるか埋まるか水に浸かると消える
+const TREE_VS = `${VERTEX}
+layout(location = 0) in vec4 aShape; // 位置と、幹か葉か
+layout(location = 1) in vec4 aTree; // 格子 x, y, 大きさ, 色のむら
+uniform mat4 uView;
+uniform int uN;
+out vec3 vColor; out float vZ;
+void main() {
+  ivec2 c = ivec2(aTree.xy + .5);
+  vec4 a = texelFetch(uA, c, 0), b = texelFetch(uB, c, 0);
+  float alive = (1. - smoothstep(.1, .3, abs(b.w))) * step(a.y, .01);
+  float h = float(uN) * .5, turn = aTree.w * 6.28;
+  vec2 o = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * aShape.xz;
+  vec3 p = vec3(aTree.x - h, a.x - .1, aTree.y - h) + vec3(o.x, aShape.y, o.y) * aTree.z * alive;
+  vec3 n = normalize(vec3(o.x, .5, o.y));
+  vec3 leaf = mix(vec3(.15, .29, .15), vec3(.33, .43, .17), aTree.w);
+  float sun = max(0., dot(n, uLight)) * b.x;
+  vColor = mix(vec3(.30, .23, .16), leaf, aShape.w) * (vec3(1.2, 1.1, .92) * sun + vec3(.55, .60, .64) * b.y * (.7 + .3 * aShape.y));
+  if (uMode > .5) vColor = vec3(dot(vColor, vec3(.33))) + .25;
+  vZ = p.z;
+  gl_Position = alive > 0. ? uView * vec4(p, 1.) : vec4(2., 2., 2., 1.);
+}`;
+
+const TREE_FS = `${FRAGMENT}
+in vec3 vColor; in float vZ;
+out vec4 color;
+void main() {
+  if (vZ > uCut) discard;
+  color = vec4(tone(vColor), 1.);
+}`;
+
+/** 5角錐を2段重ねた針葉樹 */
+function treeShape() {
+  const v = [], ring = 5;
+  const cone = (y0, y1, r, leaf) => {
+    for (let k = 0; k < ring; k++) {
+      const a = (k / ring) * Math.PI * 2, b = ((k + 1) / ring) * Math.PI * 2;
+      v.push(Math.cos(a) * r, y0, Math.sin(a) * r, leaf, 0, y1, 0, leaf, Math.cos(b) * r, y0, Math.sin(b) * r, leaf);
+    }
+  };
+  cone(0, 0.7, 0.09, 0);
+  cone(0.2, 0.85, 0.36, 1);
+  cone(0.5, 1.2, 0.26, 1);
+  return new Float32Array(v);
+}
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -131,6 +186,9 @@ export class Renderer {
     if (!gl) throw new Error('WebGL2 is not available');
     this.land = this.program(LAND_VS, LAND_FS);
     this.wall = this.program(WALL_VS, WALL_FS);
+    this.tree = this.program(TREE_VS, TREE_FS);
+    this.treeVao = gl.createVertexArray();
+    this.treeCount = 0;
     this.emptyVao = gl.createVertexArray();
     this.wallVao = gl.createVertexArray();
     this.textures = {};
@@ -214,6 +272,28 @@ export class Renderer {
     gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
   }
 
+  /** trees: [格子 x, y, 大きさ, 色のむら] の並び */
+  setTrees(trees) {
+    const gl = this.gl;
+    gl.bindVertexArray(this.treeVao);
+    if (!this.treeBuffer) {
+      const shape = treeShape();
+      this.treeVertices = shape.length / 4;
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, shape, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+      this.treeBuffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.treeBuffer);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+      gl.vertexAttribDivisor(1, 1);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.treeBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, trees, gl.STATIC_DRAW);
+    this.treeCount = trees.length / 4;
+  }
+
   setFrame(a, b) {
     const gl = this.gl, n = this.n;
     this.texture('a', 0, n, n, gl.RGBA32F, gl.RGBA, gl.FLOAT, a);
@@ -230,7 +310,7 @@ export class Renderer {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!this.ready) return;
     const length = Math.hypot(...LIGHT);
-    for (const { p, u } of [this.land, this.wall]) {
+    for (const { p, u } of [this.land, this.wall, this.tree]) {
       gl.useProgram(p);
       gl.uniformMatrix4fv(u.uView, false, camera.matrix);
       ['uA', 'uB', 'uOffset', 'uRocks'].forEach((name, i) => u[name] && gl.uniform1i(u[name], i));
@@ -243,6 +323,10 @@ export class Renderer {
       if (p === this.land.p) {
         gl.bindVertexArray(this.emptyVao);
         gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_INT, 0);
+      } else if (p === this.tree.p) {
+        if (!this.treeCount) continue;
+        gl.bindVertexArray(this.treeVao);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, this.treeVertices, this.treeCount);
       } else {
         gl.bindVertexArray(this.wallVao);
         gl.drawArrays(gl.TRIANGLES, 0, this.wallCount);

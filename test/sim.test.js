@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Engine } from '../src/engine.js';
+import { Collection } from '../src/collection.js';
+import { detectLandforms } from '../src/landforms.js';
+import { Power } from '../src/power.js';
 import { Simulation } from '../src/sim.js';
 import { createTerrain, TABLE_SIZE } from '../src/terrain.js';
 
@@ -92,4 +95,41 @@ test('巻き戻すと過去の地形に戻り、そこから再開できる', ()
   engine.handle({ type: 'play', playing: true });
   assert.equal(engine.sim.steps, 400);
   assert.equal(engine.history.length, 3);
+});
+
+test('山と岩に応じて、できた地形を見分ける', () => {
+  const found = (preset) => {
+    const { sim } = run(preset, [{ x: 128, y: 112, rate: 0.45 }], 2400, 256);
+    return detectLandforms(sim).map((l) => l.id);
+  };
+  assert.deepEqual(detectLandforms(new Simulation(createTerrain('plateau'))), [], '水を流す前は何も見つからない');
+  const plateau = found('plateau'), soft = found('soft');
+  for (const id of ['valley', 'gorge', 'cliff', 'fan']) assert.ok(plateau.includes(id), id);
+  assert.ok(soft.includes('valley') && soft.includes('fan'));
+  assert.ok(!soft.includes('cliff'), '軟らかい山に崖は残らない');
+});
+
+test('水の力は置くと減り、時間が進むと回復する', () => {
+  const p = new Power(true);
+  assert.ok(p.pay(1));
+  assert.equal(p.value, 20);
+  assert.equal(p.pay(0.45), false);
+  assert.equal(p.value, 20, '払えないときは減らない');
+  p.advance(1000);
+  assert.equal(p.value, 30);
+  p.advance(200);
+  assert.equal(p.value, 30, '巻き戻しでは回復しない');
+  assert.equal(p.cost(0.08, 1), 0, '減らすのは無料');
+  assert.ok(new Power(false, 0).pay(1), '制限なしならいつでも置ける');
+});
+
+test('図鑑は地形ごと、山ごとに最初の1回だけ記録する', () => {
+  const data = new Map();
+  const storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
+  const c = new Collection(storage), valley = { id: 'valley', x: 1, y: 2, size: 100, steps: 200 };
+  assert.equal(c.add('soft', valley), 'new');
+  assert.equal(c.add('soft', valley), null);
+  assert.equal(c.add('plateau', valley), 'place');
+  assert.deepEqual(new Collection(storage).entries, c.entries);
+  assert.equal(new Collection(null).add('soft', valley), 'new', '保存できない環境でも動く');
 });

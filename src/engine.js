@@ -1,10 +1,13 @@
 // シミュレーションの進行、履歴（巻き戻し）、描画用データの作成。Worker の中でも外でも動く。
 
-import { createTerrain } from './terrain.js';
+import { createTerrain, plantTrees } from './terrain.js';
 import { Simulation } from './sim.js';
+import { detectLandforms } from './landforms.js';
 
 const MAX_SNAPSHOTS = 40;
 const FIRST_INTERVAL = 200;
+/** 地形を見分ける間隔（ステップ） */
+const DETECT_EVERY = 200;
 /** 描画と同じ向きの光（x, 高さ, y）。影の計算に使う */
 export const LIGHT = [-0.62, 0.62, -0.48];
 
@@ -34,6 +37,7 @@ export class Engine {
     this.sim = new Simulation(terrain);
     this.sim.setSources(sources);
     this.history = [];
+    this.found = new Set();
     this.interval = FIRST_INTERVAL;
     this.viewing = null;
     this.playing = false;
@@ -42,7 +46,7 @@ export class Engine {
     const size = terrain.n * terrain.n * 4;
     this.buffers = [0, 1].map(() => ({ a: new Float32Array(size), b: new Float32Array(size) }));
     this.dirty = true;
-    this.send({ type: 'terrain', n: terrain.n, offset: terrain.offset, rockIds: terrain.rockIds });
+    this.send({ type: 'terrain', n: terrain.n, offset: terrain.offset, rockIds: terrain.rockIds, trees: plantTrees(terrain) });
   }
 
   capture() {
@@ -62,6 +66,15 @@ export class Engine {
       const newest = this.history.length - 1;
       this.history = this.history.filter((_, i) => i % 2 === 0 || i === newest);
       this.interval *= 2;
+    }
+  }
+
+  /** この山で初めて見つかった地形を知らせる */
+  detect() {
+    for (const landform of detectLandforms(this.sim)) {
+      if (this.found.has(landform.id)) continue;
+      this.found.add(landform.id);
+      this.send({ type: 'found', ...landform, steps: this.sim.steps });
     }
   }
 
@@ -103,6 +116,7 @@ export class Engine {
         this.debt--;
         this.dirty = true;
         if (this.sim.steps % this.interval === 0) this.capture();
+        if (this.sim.steps % DETECT_EVERY === 0) this.detect();
         if (clock() > end) break;
       }
     }
