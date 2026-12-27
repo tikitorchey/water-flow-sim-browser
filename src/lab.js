@@ -127,9 +127,9 @@ function plot(id) {
   svg.innerHTML = `<path d="${path(bed)}L${w} ${bottom}L${left} ${bottom}Z" fill="var(--bed)"/>
     <line x1="${left}" x2="${w}" y1="${bottom}" y2="${bottom}" stroke="var(--line)"/>
     <path d="${path(want)}" fill="none" stroke="var(--ink)" stroke-width="2"/>
-    ${got.map((v, i) => (i % every ? '' : `<circle cx="${X(x[i]).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="3" fill="var(--water)" stroke="var(--bg)" stroke-width="1"><title>${x[i].toFixed(1)} m：計算 ${v.toFixed(3)} m、理論 ${want[i].toFixed(3)} m</title></circle>`)).join('')}
+    ${got.map((v, i) => (i % every ? '' : `<circle cx="${X(x[i]).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="3" fill="var(--water)" stroke="var(--bg)" stroke-width="1"><title>${x[i].toFixed(1)} m：計算 ${v.toFixed(3)}、理論 ${want[i].toFixed(3)}</title></circle>`)).join('')}
     <text x="${left - 6}" y="14" text-anchor="end">${high.toFixed(digits)}</text><text x="${left - 6}" y="${bottom}" text-anchor="end">${low.toFixed(digits)}</text>
-    <text x="${left}" y="${h - 4}">高さ（m）</text><text x="${w}" y="${h - 4}" text-anchor="end">距離 ${wide.toFixed(0)} m</text>`;
+    <text x="${left}" y="${h - 4}">${BENCHMARKS[id].axis ?? '高さ（m）'}</text><text x="${w}" y="${h - 4}" text-anchor="end">距離 ${wide.toFixed(0)} m</text>`;
 }
 checker.onmessage = ({ data }) => {
   if (data.type === 'slopes') {
