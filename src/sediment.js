@@ -1,0 +1,373 @@
+// 土砂の計算。Water と組み合わせて使う。単位は SI、土砂の量は「隙間を除いた体積」で数える。
+//
+// 書いてある法則
+//   1. 土砂は増えも減りもしない（粒の大きさごとに）。
+//   2. 水は、流れの強さで決まる量まで土砂を運べる。足りなければ川底から巻き上げ、多すぎれば積もらせる。
+//   3. 粒は、水中を沈む速さでしか川底に戻れない。だから泥は遠くまで流れ、砂利はすぐに止まる。
+//   4. 転がる粒は重力で低い方へ寄り、急すぎる堆積物は崩れる。
+// 「扇状地」「三角州」「粒の選り分け」という処理はない。
+//
+// 使っている実験式
+//   転がる土砂（掃流砂）: Wong & Parker (2006)      q* = 3.97 (τ* − 0.0495)^1.5
+//   浮く土砂（浮遊砂）  : Garcia & Parker (1991)     川底近くの濃度。鉛直分布は Rouse の式
+//   沈む速さ            : Ferguson & Church (2004)
+
+import { DRY, GRAVITY as g } from './water.js';
+
+/** 石英の粒の、水中での比重（2.65 − 1） */
+export const QUARTZ = 1.65;
+const NU = 1e-6; // 水の動粘性係数（m²/s）
+export const CRITICAL = 0.0495; // 粒が動き出すシールズ数
+const KARMAN = 0.41;
+
+/** 粒が静かな水の中を沈む速さ（m/s） */
+export function fallSpeed(d, excess = QUARTZ) {
+  return (excess * g * d * d) / (18 * NU + Math.sqrt(0.75 * excess * g * d ** 3));
+}
+
+/** 川底を転がる土砂の量（m²/s）。stress は摩擦速度の2乗（m²/s²） */
+export function bedload(stress, d, excess = QUARTZ, critical = CRITICAL) {
+  const over = stress / (excess * g * d) - critical;
+  return over > 0 ? 3.97 * over * Math.sqrt(over) * Math.sqrt(excess * g * d) * d : 0;
+}
+
+// 川底近く（水深の5%の高さ）の濃度を1としたときの、水深方向の平均濃度。Rouse 数 P の表
+const ROUSE_STEP = 0.05;
+const ROUSE = Float64Array.from({ length: 121 }, (_, j) => {
+  let sum = 0;
+  const n = 400;
+  for (let k = 0; k < n; k++) {
+    const z = 0.05 + (0.95 * (k + 0.5)) / n;
+    sum += (((1 - z) / z) * (0.05 / 0.95)) ** (j * ROUSE_STEP);
+  }
+  return 0.05 + (0.95 * sum) / n;
+});
+
+/** 水に浮いて運ばれる土砂の、つり合いの濃度（体積比、水深平均） */
+export function suspended(stress, speed, reynolds, blend = 1) {
+  if (stress <= 0) return 0;
+  const shear = Math.sqrt(stress), p = speed / (KARMAN * shear) / ROUSE_STEP;
+  if (p >= 120) return 0;
+  const z = ((blend * shear) / speed) * reynolds, a = 1.3e-7 * z * z * z * z * z;
+  const j = p | 0, share = ROUSE[j] + (ROUSE[j + 1] - ROUSE[j]) * (p - j);
+  return (a / (1 + a / 0.3)) * share;
+}
+
+export class Sediment {
+  /**
+   * @param {import('./water.js').Water} water
+   * @param {object} o
+   * @param {{size:number, excess?:number}[]} o.grains 粒の種類。size は直径（m）
+   * @param {ArrayLike<number>} o.rock 削れない岩盤の高さ（m）。長さ nx*ny
+   * @param {number} [o.porosity] 堆積物の隙間の割合
+   * @param {number} [o.mixing] 流れが川底をかき混ぜる厚さ（m）。この中の粒だけが動ける
+   * @param {number} [o.haste] 地形変化の早回し。水が1秒流れる間に、川底は haste 秒ぶん変わる
+   * @param {number} [o.repose] 堆積物が崩れずにいられる勾配
+   * @param {number} [o.densest] 土砂の濃さの上限（体積比）。これを超える流れは土石流で、この式の対象外
+   */
+  constructor(water, { grains, rock, porosity = 0.35, mixing = 0.2, haste = 1, repose = 0.6, densest = 0.4 }) {
+    Object.assign(this, { water, porosity, haste, repose, densest });
+    this.solid = 1 - porosity;
+    this.layer = mixing * this.solid;
+    this.grains = grains.map(({ size, excess = QUARTZ }) => ({
+      size, excess, fall: fallSpeed(size, excess), phi: Math.log2(size),
+      reynolds: (Math.sqrt(excess * g * size) * size / NU) ** 0.6,
+      // 混ざった粒での補正。平均の粒径（φ）を m とすると、限界は hide × 2^(0.9 m)、浮きやすさは lift × 2^(−0.2 m) に比例する
+      hide: CRITICAL * size ** -0.9, lift: size ** 0.2,
+    }));
+    // どの粒も、転がりも浮きもしない弱さ
+    this.idle = Math.min(...this.grains.map((G) => (0.02 * G.fall) ** 2));
+    const make = () => grains.map(() => new Float64Array(water.size));
+    this.top = make(); // かき混ぜられる層にある量（m）
+    this.deep = make(); // その下に埋まっている量（m）
+    this.load = make(); // 水の中にある量（m）
+    this.feed = make(); // 上流から供給される速さ（m/s）
+    this.next = make();
+    this.rock = new Float64Array(water.size);
+    for (let y = 0; y < water.ny; y++) for (let x = 0; x < water.nx; x++) this.rock[water.at(x, y)] = rock[y * water.nx + x];
+    this.rolling = new Float64Array(water.size); // 横に寄る強さ
+    this.pull = new Float64Array(water.size); // 川底を引きずる力（摩擦速度の2乗、m²/s²）
+    this.wave = new Float64Array(water.size); // 川底の起伏が伝わる速さ（m/s、早回し後）
+    this.before = new Float64Array(water.size); // 前に土砂を動かしたときの水深
+    this.pending = this.held = this.rounds = 0;
+    this.taken = grains.map(() => 0); // 縁から出た量（m³、早回し後）
+    this.given = grains.map(() => 0); // 供給した量（m³、早回し後）
+  }
+
+  /**
+   * 流れ出る縁の高さを今の川底に決める。それより上に積もった土砂は、域外へ出たものとして数える。
+   * 川の下流端の水位（侵食基準面）にあたる。
+   */
+  fixOutlets() {
+    const { water: w } = this, { nx, ny, edges } = w;
+    this.outlets = new Map();
+    const add = (edge, x, y) => { if (edge.type === 'open') this.outlets.set(w.at(x, y), w.z[w.at(x, y)]); };
+    for (let y = 0; y < ny; y++) { add(edges.west, 0, y); add(edges.east, nx - 1, y); }
+    for (let x = 0; x < nx; x++) { add(edges.north, x, 0); add(edges.south, x, ny - 1); }
+  }
+
+  drain() {
+    const { top, deep, taken, rock } = this, { z, dx } = this.water;
+    for (const [i, level] of this.outlets) {
+      const extra = z[i] - level, all = z[i] - rock[i];
+      if (extra <= 0) continue;
+      const share = extra / all;
+      for (let k = 0; k < top.length; k++) {
+        taken[k] += (top[k][i] + deep[k][i]) * share * dx * dx;
+        top[k][i] *= 1 - share; deep[k][i] *= 1 - share;
+      }
+      this.settle(i);
+    }
+  }
+
+  /** 堆積物を置く。thickness(x, y) は隙間を含む厚さ（m）、mix は粒ごとの割合 */
+  cover(thickness, mix) {
+    const { water: w } = this;
+    for (let y = 0; y < w.ny; y++) {
+      for (let x = 0; x < w.nx; x++) {
+        const i = w.at(x, y), v = Math.max(0, thickness(x, y)) * this.solid;
+        mix.forEach((m, k) => { this.deep[k][i] += v * m; });
+        this.settle(i);
+      }
+    }
+  }
+
+  /** list: [{x, y, rates}] rates は粒ごとの供給量（m³/秒） */
+  setFeed(list) {
+    for (const f of this.feed) f.fill(0);
+    const area = this.water.dx ** 2;
+    for (const { x, y, rates } of list) rates.forEach((r, k) => { this.feed[k][this.water.at(x, y)] += r / area; });
+  }
+
+  /** かき混ぜられる層の厚さを保ち、川底の高さを更新する */
+  settle(i) {
+    const { top, deep, layer } = this, n = top.length;
+    let a = 0, b = 0;
+    for (let k = 0; k < n; k++) { a += top[k][i]; b += deep[k][i]; }
+    if (a > layer) {
+      const f = (a - layer) / a;
+      for (let k = 0; k < n; k++) { const v = top[k][i] * f; top[k][i] -= v; deep[k][i] += v; }
+    } else if (b > 0) {
+      const f = Math.min(1, (layer - a) / b);
+      for (let k = 0; k < n; k++) { const v = deep[k][i] * f; deep[k][i] -= v; top[k][i] += v; }
+    }
+    this.water.z[i] = this.rock[i] + (a + b) / this.solid;
+  }
+
+  step(limit) {
+    if (!this.outlets) this.fixOutlets();
+    // 深い湖では、波に合わせた水の刻みが流れよりずっと細かい。水を何回か進め、
+    // どこかのマスの水が3割ほど入れ替わったら、土砂をまとめて1回進める
+    if (this.pending === 0) this.before.set(this.water.h);
+    const dt = this.water.step(limit);
+    this.pending += dt;
+    if (++this.held < 12 && this.turnover() < 0.3) return dt;
+    this.carry(this.pending);
+    this.exchange(this.pending);
+    this.roll(this.pending);
+    if (++this.rounds % 8 === 0) this.slump((this.rounds / 8) & 1);
+    this.drain();
+    this.pending = this.held = 0;
+    this.water.fx.fill(0); this.water.fy.fill(0);
+    return dt;
+  }
+
+  /** 前に土砂を動かしてから、いちばん多く水が入れ替わったマスでの、出た水の割合 */
+  turnover() {
+    const { water: w, before } = this, { fx, fy, stride: s, row } = w;
+    let most = 0;
+    for (let y = 0; y < w.ny; y++) {
+      for (let i = w.at(row.lo[y], y), end = w.at(row.hi[y], y); i <= end; i++) {
+        if (before[i] < 1e-3) continue; // 薄い膜は carry の側で量を抑える
+        const out = Math.max(0, fx[i]) + Math.max(0, -fx[i - 1]) + Math.max(0, fy[i]) + Math.max(0, -fy[i - s]);
+        if (out > most * before[i]) most = out / before[i];
+      }
+    }
+    return most / w.dx;
+  }
+
+  /** 水が動いた分だけ、水中の土砂を隣へ運ぶ */
+  carry(dt) {
+    const { water: w, load, next, feed, haste } = this, { nx, ny, stride: s, fx, fy, row } = w, h0 = this.before;
+    const f = 1 / w.dx, area = w.dx ** 2 * haste, n = load.length;
+    for (let k = 0; k < n; k++) next[k].set(load[k]);
+    for (let y = 0; y < ny; y++) {
+      for (let i = w.at(row.lo[y], y), x = row.lo[y], end = row.hi[y]; x <= end; i++, x++) {
+        const e = Math.max(0, fx[i]), o = Math.max(0, -fx[i - 1]), b = Math.max(0, fy[i]), t = Math.max(0, -fy[i - s]);
+        const out = (e + o + b + t) * f;
+        for (let k = 0; k < n; k++) {
+          const add = feed[k][i] * dt;
+          if (add > 0) { next[k][i] += add; this.given[k] += add * area; }
+          const c = load[k][i];
+          if (c === 0 || out === 0) continue;
+          const v = c / Math.max(h0[i], out) * f, m = next[k];
+          m[i] -= v * (e + o + b + t);
+          if (x < nx - 1) m[i + 1] += v * e; else this.taken[k] += v * e * area;
+          if (x > 0) m[i - 1] += v * o; else this.taken[k] += v * o * area;
+          if (y < ny - 1) m[i + s] += v * b; else this.taken[k] += v * b * area;
+          if (y > 0) m[i - s] += v * t; else this.taken[k] += v * t * area;
+        }
+      }
+    }
+    [this.load, this.next] = [next, load];
+  }
+
+  /** 川底との出し入れ */
+  exchange(dt) {
+    const { water: w, load, top, grains, layer, haste, densest, rolling, pull, wave, solid } = this;
+    const { h, hu, hv, row, fx, fy, stride: s } = w;
+    const n = grains.length, target = new Float64Array(n), rough = g * w.manning ** 2;
+    pull.fill(0);
+    for (let y = 0; y < w.ny; y++) {
+      for (let i = w.at(row.lo[y], y), end = w.at(row.hi[y], y); i <= end; i++) {
+        const d = h[i];
+        if (d > DRY) pull[i] = (rough * (hu[i] ** 2 + hv[i] ** 2)) / (d * d * Math.cbrt(d));
+      }
+    }
+    for (let y = 0; y < w.ny; y++) {
+      for (let i = w.at(row.lo[y], y), end = w.at(row.hi[y], y); i <= end; i++) {
+        const d = h[i];
+        rolling[i] = wave[i] = 0;
+        let have = 0, any = 0;
+        for (let k = 0; k < n; k++) { have += top[k][i]; any += load[k][i]; }
+        if (any === 0 && (have === 0 || d <= DRY)) continue;
+        if (d <= DRY) { // 水がなくなった所では、すべて積もる
+          for (let k = 0; k < n; k++) { top[k][i] += load[k][i] * haste; load[k][i] = 0; }
+          this.settle(i);
+          continue;
+        }
+        // 運べる量は、マスの中央と流れ出る先との平均の力で決める。
+        // 片側だけを見ると、流れが波より速い所で川底に偽の起伏が育つ
+        const e = Math.max(0, fx[i]), o = Math.max(0, -fx[i - 1]), b = Math.max(0, fy[i]), t = Math.max(0, -fy[i - s]), out = e + o + b + t;
+        const own = pull[i];
+        let stress = own;
+        if (out > 0) {
+          stress = 0.5 * (own + (e * (h[i + 1] > DRY ? pull[i + 1] : own) + o * (h[i - 1] > DRY ? pull[i - 1] : own)
+            + b * (h[i + s] > DRY ? pull[i + s] : own) + t * (h[i - s] > DRY ? pull[i - s] : own)) / out);
+        }
+        const flow = Math.sqrt(hu[i] ** 2 + hv[i] ** 2);
+        let gain = 0; // 流速が1%増えると、運べる量が何%増えるか × 運べる量
+        let sum = 0;
+        target.fill(0);
+        if (have > 0 && flow > 0 && stress > this.idle) {
+          // 混ざった粒では、大きい粒は飛び出て動きやすく、小さい粒は陰に隠れて動きにくい
+          let mean = 0, spread = 0;
+          if (n > 1) {
+            for (let k = 0; k < n; k++) mean += top[k][i] * grains[k].phi;
+            mean /= have;
+            for (let k = 0; k < n; k++) spread += top[k][i] * (grains[k].phi - mean) ** 2;
+            spread = Math.sqrt(spread / have);
+          }
+          const e1 = n > 1 ? Math.exp(0.1 * Math.LN2 * mean) : 1, e2 = e1 * e1, e8 = e2 * e2 * e2 * e2;
+          const blend = Math.max(0.1, 1 - 0.288 * spread), cover = Math.max(have, layer);
+          for (let k = 0; k < n; k++) {
+            const share = top[k][i] / cover;
+            if (share <= 0) continue;
+            const G = grains[k];
+            const critical = n > 1 ? G.hide * e8 * e1 : CRITICAL;
+            const roll = share * bedload(stress, G.size, G.excess, critical);
+            if (roll > 0) rolling[i] += roll * Math.sqrt((critical * G.excess * g * G.size) / stress);
+            const float = share * suspended(stress, G.fall, n > 1 ? G.reynolds * G.lift / e2 : G.reynolds, blend);
+            const shields = stress / (G.excess * g * G.size);
+            if (roll > 0) gain += (3 * roll * shields) / (shields - critical);
+            gain += 6 * float * flow;
+            target[k] = roll / flow + float;
+            sum += target[k];
+          }
+        }
+        const thin = sum > densest ? densest / sum : 1;
+        if (gain > 0) {
+          const push = (gain * thin * haste) / solid, speed = flow / d;
+          wave[i] = Math.min(push / d / Math.max(1e-6, Math.abs(1 - (speed * speed) / (g * d))), Math.sqrt((g * push) / speed));
+        }
+        for (let k = 0; k < n; k++) {
+          const c = load[k][i], a = (grains[k].fall * dt) / d;
+          // つり合いの量へ、沈む速さに応じて近づく（陰的に解く）
+          const down = Math.max((a * (c - target[k] * thin * d)) / (1 + a), -top[k][i] / haste);
+          load[k][i] = c - down;
+          top[k][i] = Math.max(0, top[k][i] + down * haste);
+        }
+        this.settle(i);
+      }
+    }
+  }
+
+  /**
+   * 転がる粒が、流れを横切る向きの傾きに沿って低い方へ寄る。
+   * あわせて、マスの大きさより細かい段差だけをならす（なめらかな傾きには働かない）。
+   */
+  roll(dt) {
+    const { water: w, rolling, wave, top, haste, solid, layer, repose } = this, { hu, hv, z, row, stride, nx, ny } = w;
+    const f = (dt * haste) / w.dx ** 2 / repose, r = (0.5 * dt * solid) / w.dx, most = 0.2 * solid;
+    const minmod = (a, b) => (a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b);
+    for (let y = 0; y < ny; y++) {
+      for (let x = row.lo[y], i = w.at(x, y); x <= row.hi[y]; x++, i++) {
+        for (let d = 0; d < 2; d++) {
+          if (d ? y === ny - 1 : x === nx - 1) continue;
+          const step = d ? stride : 1, j = i + step, strength = 0.5 * (rolling[i] + rolling[j]), speed = Math.max(wave[i], wave[j]);
+          if (strength === 0 && speed === 0) continue;
+          const drop = z[i] - z[j];
+          const wet = rolling[i] > rolling[j] ? i : j, a = hu[wet], b = hv[wet], q2 = a * a + b * b;
+          const across = q2 > 0 ? 1 - (d ? b * b : a * a) / q2 : 0;
+          const before = (d ? y : x) > 0 ? z[i - step] - z[i] : drop, after = (d ? y < ny - 2 : x < nx - 2) ? z[j] - z[j + step] : drop;
+          const jump = drop - 0.5 * (minmod(before, drop) + minmod(drop, after));
+          const v = Math.min(f * strength * across, most) * drop + Math.min(r * speed, most) * jump;
+          if (v === 0) continue;
+          const from = v > 0 ? i : j, to = v > 0 ? j : i;
+          let have = 0;
+          for (let k = 0; k < top.length; k++) have += top[k][from];
+          if (have <= 0) continue;
+          const share = Math.min(0.25, (Math.abs(v) * Math.min(1, have / layer)) / have);
+          for (let k = 0; k < top.length; k++) { const t = top[k], m = t[from] * share; t[from] -= m; t[to] += m; }
+          this.settle(from); this.settle(to);
+        }
+      }
+    }
+  }
+
+  /** 安息角より急な堆積物を崩す */
+  slump(back) {
+    const { water: w, top, deep, rock, repose, solid } = this, { z, nx, ny, stride: s, dx } = w;
+    const near = [1, -1, s, -s, s + 1, s - 1, 1 - s, -1 - s];
+    for (let a = 1; a < ny - 1; a++) {
+      const y = back ? ny - 1 - a : a;
+      for (let e = 1; e < nx - 1; e++) {
+        const i = w.at(back ? nx - 1 - e : e, y);
+        if (z[i] - rock[i] < 1e-9) continue;
+        let steep = repose, to = -1, far = 1;
+        for (let d = 0; d < 8; d++) {
+          const len = d < 4 ? dx : dx * Math.SQRT2, slope = (z[i] - z[i + near[d]]) / len;
+          if (slope > steep) { steep = slope; to = i + near[d]; far = len; }
+        }
+        if (to < 0) continue;
+        const all = (z[i] - rock[i]) * solid, share = Math.min(1, (0.3 * (steep - repose) * far * solid) / all);
+        for (let k = 0; k < top.length; k++) {
+          const m = top[k][i] * share, q = deep[k][i] * share;
+          top[k][i] -= m; deep[k][i] -= q; top[k][to] += m + q;
+        }
+        this.settle(i); this.settle(to);
+      }
+    }
+  }
+
+  /** 早回し後の経過時間（秒） */
+  get age() { return this.water.time * this.haste; }
+
+  /** (x, y) の堆積物の厚さと、表面の粒の割合 */
+  sample(x, y) {
+    const i = this.water.at(x, y), parts = this.top.map((t) => t[i]), sum = parts.reduce((a, b) => a + b, 0);
+    return { thickness: this.water.z[i] - this.rock[i], mix: parts.map((p) => (sum > 0 ? p / sum : 0)) };
+  }
+
+  /** 粒ごとの収支（m³）。{bed 川底, water 水中, out 流出, fed 供給} */
+  ledger() {
+    const { water: w } = this, area = w.dx ** 2;
+    return this.grains.map((_, k) => {
+      let bed = 0, water = 0;
+      for (let y = 0; y < w.ny; y++) {
+        for (let x = 0, i = w.at(0, y); x < w.nx; x++, i++) { bed += this.top[k][i] + this.deep[k][i]; water += this.load[k][i]; }
+      }
+      return { bed: bed * area, water: water * area * this.haste, out: this.taken[k], fed: this.given[k] };
+    });
+  }
+}

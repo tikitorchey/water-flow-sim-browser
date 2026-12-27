@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>水の実験室</title>
+<meta name="claude:search" content="浅水方程式で解いた川の流れを確かめる実験ページ。山の地図をタップして水源を動かし、水量を変えると、流速や急流の場所が変わる。ダム決壊、跳ね水、静かな湖などの理論解と計算結果を重ねたグラフで、誤差も見られる。水理シミュレーション、流体、検証。">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<main>
+<h1>水の実験室</h1>
+<p>本格化の段階1、水の流れです。地形はまだ削れません。地図をタップすると水源が動きます。</p>
+<div id="stage">
+  <canvas id="map" width="768" height="768" role="img" aria-label="山を真上から見た地図と、流れる水"></canvas>
+  <div>
+    <h3 id="mountainLabel">山</h3><div class="seg" id="presets" role="group" aria-labelledby="mountainLabel"></div>
+    <h3 id="rateLabel">水量（1秒あたり）</h3><div class="seg" id="rates" role="group" aria-labelledby="rateLabel"></div>
+    <h3 id="modeLabel">色分け</h3><div class="seg" id="modes" role="group" aria-labelledby="modeLabel"></div>
+    <div id="scale"></div><div class="ends"><span id="low"></span><span id="high"></span></div>
+    <p id="probe">地図に触れると、その場所の水深と流速が出ます。</p>
+    <dl>
+      <div><dt>流し始めてから</dt><dd id="time">0分</dd></div>
+      <div><dt>時間の進み方</dt><dd id="pace">–</dd></div>
+      <div><dt>流速（中央値）</dt><dd id="typical">–</dd></div>
+      <div><dt>いちばん速い所</dt><dd id="fastest">–</dd></div>
+      <div><dt>急流の割合</dt><dd id="rapid">–</dd></div>
+      <div><dt>水の収支のずれ</dt><dd id="leak">–</dd></div>
+    </dl>
+  </div>
+</div>
+
+<h2>書いてある法則は3つだけ</h2>
+<ul>
+  <li>水は増えも減りもしない（質量の保存）。</li>
+  <li>流れは勢いを持ち、水面の傾きに押される（運動量の保存）。</li>
+  <li>川底は、流れが速く浅いほど強くブレーキをかける（マニング則。粗さは自然の川でよくある0.035）。</li>
+</ul>
+<p>「急流」「段波」「跳ね水」という場合分けはありません。下のグラフの現象は、すべてこの3つから出てきたものです。</p>
+
+<h2>理論解との答え合わせ</h2>
+<p>このページを開くたびに、お使いの端末で計算し直しています。合格の基準は水深の誤差5%以内です。</p>
+<div class="key">
+  <span><i style="width:22px;height:2px;background:var(--ink)"></i>理論の水面</span>
+  <span><i style="width:8px;height:8px;border-radius:50%;background:var(--water)"></i>計算した水面</span>
+  <span><i style="width:16px;height:10px;background:var(--bed)"></i>川底</span>
+</div>
+<div id="tests"></div>
+
+<h2>坂が急なほど、流れは速くなるか</h2>
+<p>幅1 mあたり毎秒5 m³を、一様な坂に流したときの流速です。</p>
+<table><thead><tr><th>勾配</th><th>マニング則</th><th>計算</th><th>流れの種類</th></tr></thead><tbody id="slopes"><tr><td colspan="4">計算中</td></tr></tbody></table>
+
+<h2>まだ表せないこと</h2>
+<ul>
+  <li>水深方向は平均で扱います。滝が宙を落ちる様子や、滝つぼの渦は出ません。</li>
+  <li>1マスは16 mです。それより細い川は、実際より幅広く浅くなります。</li>
+  <li>水は土砂を運ばず、地形も変えません。これは段階2と3で加えます。</li>
+</ul>
+</main>
+<script type="module" src="src/lab.js"></script>
+</body>
+</html>

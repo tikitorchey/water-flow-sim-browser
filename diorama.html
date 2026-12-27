@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>水源と山のジオラマ</title>
+<meta name="claude:search" content="水源を置くと川が流れ、長い時間をかけて山が谷や崖に変わっていくのを眺める3Dジオラマ。山をタップして水源を置き、水量を選び、時間を早送りや巻き戻しできる。地層の断面や削れた深さの色分け、できた地形で埋まる図鑑もある。侵食シミュレーション、地形、箱庭。">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="山のジオラマ。タップで水源を置き、ドラッグで回転、ピンチで拡大"></canvas>
+<div id="pins"></div>
+
+<header>
+  <button id="mountain" aria-haspopup="dialog">互層の山</button>
+  <div class="views">
+    <button id="bookOpen">図鑑 <span id="bookCount"></span></button>
+    <button id="section" aria-pressed="false">断面</button>
+    <button id="depthMode" aria-pressed="false">削れた深さ</button>
+    <button id="watch">眺める</button>
+  </div>
+</header>
+
+<section id="picker" role="dialog" aria-label="山を選ぶ" hidden>
+  <h1>山を選ぶ</h1>
+  <div id="presets"></div>
+  <h1>水源の制限</h1>
+  <p>ありにすると、水源を置くのに「水の力」を使います。力は時間が進むと回復します。</p>
+  <div id="limits" class="seg"></div>
+  <button id="closePicker">閉じる</button>
+</section>
+
+<section id="book" role="dialog" aria-label="図鑑" hidden>
+  <h1>図鑑</h1>
+  <p>地形ができると、自動で埋まります。記録はこのブラウザに残ります。</p>
+  <ul id="entries"></ul>
+  <button id="closeBook">閉じる</button>
+</section>
+
+<div id="found" role="status" hidden>
+  <p><b id="foundTitle"></b><span id="foundNote"></span></p>
+  <button id="foundGo">見に行く</button>
+</div>
+<p id="toast" role="status" hidden></p>
+
+<footer>
+  <p id="hint">山をタップして、水源を置いてください</p>
+  <div id="power" hidden><span>水の力</span><i><b id="powerBar"></b></i><span id="powerValue"></span></div>
+  <div id="legend" hidden><span>積もった</span><i></i><span>削れた</span></div>
+  <label id="cutRow" hidden>断面の位置<input id="cut" type="range" min="8" max="255" value="128"></label>
+  <section id="source" aria-label="水源の設定" hidden>
+    <span>水量</span>
+    <div id="flows" class="seg"></div>
+    <button id="remove">取り除く</button>
+  </section>
+  <div class="stats">
+    <p>経過（目安）<b>約<span id="years">0.0</span>万年</b></p>
+    <p>最も深い谷<b><span id="depth">0</span> m</b></p>
+    <button id="restart">最初から</button>
+  </div>
+  <input id="time" type="range" min="0" max="1" value="1" aria-label="時間をさかのぼる" disabled>
+  <div class="row">
+    <button id="play" aria-label="時間を進める"></button>
+    <div id="speeds" class="seg" aria-label="時間の速さ"></div>
+  </div>
+</footer>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

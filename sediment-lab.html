@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>土砂の実験室</title>
+<meta name="claude:search" content="川が運ぶ砂利・砂・泥がどこに積もるかを見る実験ページ。谷の出口に扇状地や三角州が育つ様子を、真上からの地図と縦の断面で眺められる。土砂の量や粒の種類を変え、送った土砂の行き先の収支も確かめられる。理論解や水槽実験との比較つき。土砂水理、堆積、地形シミュレーション。">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<main>
+<h1>土砂の実験室</h1>
+<p>本格化の段階2です。上流から毎秒200 m³の水と土砂を送り、どこに何が積もるかを計算します。岩はまだ削れません。</p>
+<div id="stage">
+  <canvas id="map" width="792" height="792" role="img" aria-label="谷の出口を真上から見た地図。水と、積もった土砂"></canvas>
+  <div>
+    <h3 id="sceneLabel">地形</h3><div class="seg" id="scenes" role="group" aria-labelledby="sceneLabel"></div>
+    <h3 id="mixLabel">送る粒</h3><div class="seg" id="mixes" role="group" aria-labelledby="mixLabel"></div>
+    <h3 id="supplyLabel">土砂の量（1秒あたり）</h3><div class="seg" id="supplies" role="group" aria-labelledby="supplyLabel"></div>
+    <h3 id="hasteLabel">地形変化の早回し</h3><div class="seg" id="hastes" role="group" aria-labelledby="hasteLabel"></div>
+    <h3 id="modeLabel">色分け</h3><div class="seg" id="modes" role="group" aria-labelledby="modeLabel"></div>
+    <div class="key" id="legend"></div>
+    <p id="probe">地図に触れると、積もった厚さと粒の割合が出ます。</p>
+    <div class="seg"><button id="play">止める</button><button id="again">最初から</button></div>
+    <dl>
+      <div><dt>この洪水が続いた時間</dt><dd id="age">0時間</dd></div>
+      <div><dt>いちばん厚い所</dt><dd id="thick">–</dd></div>
+    </dl>
+  </div>
+  <div class="wide">
+    <h3>谷から下流への縦の断面</h3>
+    <svg id="section" role="img" aria-label="中央の線に沿った、岩盤、堆積物、水面の断面"></svg>
+    <p>高さは横の長さより大きく引き伸ばしています。</p>
+  </div>
+  <div class="wide">
+    <h3>送った土砂の行き先</h3>
+    <table><thead><tr><th>粒</th><th>送った量</th><th>積もった</th><th>水の中</th><th>外へ出た</th><th>合計のずれ</th></tr></thead><tbody id="ledger"></tbody></table>
+    <p>量は、隙間を除いた体積（万m³）です。積もった土砂は隙間を35%含むので、見た目の体積は約1.5倍になります。</p>
+  </div>
+</div>
+
+<h2>書いてある法則</h2>
+<ul>
+  <li>土砂は、粒の種類ごとに、増えも減りもしない。</li>
+  <li>水が運べる量は、川底を引きずる力で決まる。余力があれば川底から巻き上げ、足りなければ積もらせる。</li>
+  <li>粒は、水中を沈む速さでしか川底に戻れない。1秒に砂利は80 cm、砂は7 cm、泥は0.8 mm沈む。</li>
+  <li>転がる粒は低い方へ寄り、約31度より急な堆積物は崩れる。</li>
+</ul>
+<p>「扇状地」「三角州」「粒の選り分け」という処理はありません。運べる量の式は水槽実験から作られた既存の式で、転がる粒は Wong と Parker（2006）、浮く粒は Garcia と Parker（1991）、沈む速さは Ferguson と Church（2004）のものです。</p>
+
+<h2>理論解との答え合わせ</h2>
+<p>お使いの端末で計算し直しています。全部で20秒ほどかかります。</p>
+<div class="key">
+  <span><i style="width:22px;height:2px;background:var(--ink)"></i>理論</span>
+  <span><i style="width:8px;height:8px;border-radius:50%;background:var(--water)"></i>計算</span>
+  <span><i style="width:16px;height:10px;background:var(--bed)"></i>元の地面</span>
+</div>
+<div id="tests"></div>
+
+<h2>水槽実験との答え合わせ</h2>
+<p>半径2.1 mの水槽に扇状地を作った<a href="https://core.ac.uk/download/357222451.pdf">Whipple らの実験（1998）</a>と、同じ条件で計算しました。係数は実験に合わせて調整していません。水が多いほど緩く、粒が粗いほど急になる傾向は出ました。一方、水が少ない条件では、計算の勾配が実験より急になりすぎます。原因は調査中です。</p>
+<table><thead><tr><th>粒の大きさ</th><th>水量</th><th>実験の勾配</th><th>計算の勾配</th><th>計算÷実験</th></tr></thead><tbody id="fans"></tbody></table>
+
+<h2>まだ表せないこと</h2>
+<ul>
+  <li>岩は削れません。段階3で加えます。</li>
+  <li>1マス16 mより細い流れの筋は表せません。扇状地の上の細かい川筋は、実際より幅広くなります。</li>
+  <li>土砂が水の4割を超える濃い流れ（土石流）は、この式の対象外です。濃さに上限を置いています。</li>
+  <li>土砂を含んだ水が重くなる効果と、泥どうしがくっつく効果は入っていません。</li>
+</ul>
+</main>
+<script type="module" src="src/sediment-lab.js"></script>
+</body>
+</html>

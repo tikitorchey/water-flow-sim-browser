@@ -12,10 +12,27 @@ npm start   # http://localhost:8080
 npm test    # 計算部分の自動テスト
 ```
 
+- メニュー … `http://localhost:8080`
+  - ジオラマ … `#diorama`（目指す見た目の見本。計算は作り直し中）
+  - 開発用モード … `#dev`
+    - 水の実験室 … `#water-lab`（作り直した水の計算と、理論解との比較）
+
+`diorama.html` と `lab.html` は、メニューを通さず直接開くこともできます。
+
+### 実験室を足す
+
+1. `lab.html` のような独立したページを作る。
+2. `src/scenes.js` の `DEV` で、該当する段に `page` と `note` を書く。
+
+場面は iframe の中に開き、メニューに戻ると計算ごと止まります。
+
 ## 構成
 
 | ファイル | 役割 |
 | --- | --- |
+| `index.html` / `src/menu.js` | 入口のメニュー。場面を iframe で開く |
+| `src/scenes.js` | メニューに並ぶ場面の一覧 |
+| `src/scenery.js` | メニューの背景で山が削れていく様子 |
 | `src/terrain.js` | 山の形、地層、岩の種類（削れやすさ、崖として立てる高さ） |
 | `src/sim.js` | 水と土砂の計算。係数は `PARAMS` にまとめてある |
 | `src/landforms.js` | できた地形（谷、峡谷、崖、扇状地、湖）の見分け |
@@ -24,8 +41,24 @@ npm test    # 計算部分の自動テスト
 | `src/worker.js` | `engine.js` を Web Worker で動かす入口 |
 | `src/renderer.js` | WebGL2 の描画（地形、水、断面） |
 | `src/camera.js` / `src/main.js` | カメラと画面操作 |
+| `src/water.js` | 作り直した水の計算（浅水方程式、SI 単位）。上の `sim.js` とは独立 |
+| `src/sediment.js` | 作り直した土砂の計算。粒の大きさごとに運搬・堆積・巻き上げを解く |
+| `src/benchmarks.js` / `src/sediment-benchmarks.js` | 理論解との比較。テストと実験室の両方で使う |
+| `src/lab.js` / `src/lab-worker.js` | 水の実験室の画面と計算役 |
+| `src/sediment-lab.js` / `src/sediment-lab-worker.js` / `src/sediment-scenes.js` | 土砂の実験室の画面、計算役、地形 |
+| `tools/fan-experiment.mjs` | 扇状地の水槽実験（Whipple et al., 1998）と同じ条件での計算 |
 
-## 計算の考え方
+## 本格化の進め方
+
+水 → 土砂 → 岩 → 斜面・岸・雨 → 小さな地形、の順に作り直し、段階ごとに理論解や実験と照合します。
+今は段階2（土砂）まで進んでいます。`water.js` は質量と運動量の保存、マニング則の摩擦だけを解き、急流や跳ね水の場合分けは持ちません。
+水深方向は平均で扱うので、落下する滝の水や滝つぼの渦は表せません。
+
+`sediment.js` は、転がる土砂（Wong & Parker, 2006）、浮く土砂（Garcia & Parker, 1991）、沈む速さ（Ferguson & Church, 2004）の式を使います。
+川底の変化は早回しできます。1秒に動く土砂が水の量に比べて多いほど、使える倍率は小さくなります。倍率を変えても結果が同じかを確かめてから使ってください。
+水槽実験との比較では、水量と粒径による傾向は合いますが、水が少ない条件で勾配が最大1.7倍急になります。
+
+## 最初のプロトの計算の考え方
 
 256×256 マス（1マス 16 m、約 4 km 四方）の高さデータの上で、次を繰り返します。
 
