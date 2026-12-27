@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>岩の実験室</title>
+<meta name="claude:search" content="流れに乗った砂利が岩に当たり、川底を削っていく様子を見る実験ページ。平らな岩の水路に水と砂利を流すと、段差や滝、淵が自然に生まれる。水路を真上と横から見て、跳ねる石を1粒ずつ追える。傾き、砂利の量、地層を変えられ、理論や水槽実験との比較つき。岩盤侵食、滝、地形シミュレーション。">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<link rel="stylesheet" href="lab.css">
+<style>
+  #flume { margin-top: 20px; }
+  #flume canvas { display: block; width: 100%; border-radius: 12px; background: var(--panel); margin: 6px 0 16px; }
+  #plan { cursor: crosshair; touch-action: manipulation; }
+  #controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0 24px; margin-top: 8px; }
+  #flume dl { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: 4px 0 20px; }
+</style>
+</head>
+<body>
+<main>
+<h1>岩の実験室</h1>
+<p>本格化の段階3です。長さ6 m、幅60 cmの平らな岩の水路に、水と直径2.4 cmの砂利を流します。石を1粒ずつ動かし、岩に当たった勢いのぶんだけ岩を欠きます。</p>
+<div id="flume">
+  <h3>横から見た断面（縦横同じ縮尺）</h3>
+  <canvas id="side" role="img" aria-label="水路の縦の断面。岩、積もった砂利、水、跳ねる石"></canvas>
+  <h3>真上から見た水路</h3>
+  <canvas id="plan" role="img" aria-label="水路を真上から見た図。色が暗いほど深く削れている"></canvas>
+  <div class="key" id="legend"></div>
+  <dl>
+    <div><dt>岩にとっての経過時間</dt><dd id="age">0時間</dd></div>
+    <div><dt>平均で削れた深さ</dt><dd id="mean">0 cm</dd></div>
+    <div><dt>断面でいちばん高い段差</dt><dd id="drop">–</dd></div>
+    <div><dt>砂利に覆われた割合</dt><dd id="covered">0%</dd></div>
+  </dl>
+  <div id="controls">
+    <div><h3 id="slopeLabel">水路の傾き</h3><div class="seg" id="slopes" role="group" aria-labelledby="slopeLabel"></div></div>
+    <div><h3 id="gravelLabel">砂利の量（幅1 m、1秒あたり）</h3><div class="seg" id="gravels" role="group" aria-labelledby="gravelLabel"></div></div>
+    <div><h3 id="rockLabel">岩</h3><div class="seg" id="rocks" role="group" aria-labelledby="rockLabel"></div></div>
+    <div><h3 id="paceLabel">見る速さ</h3><div class="seg" id="paces" role="group" aria-labelledby="paceLabel"></div></div>
+  </div>
+  <div class="seg"><button id="play">止める</button><button id="again">最初から</button></div>
+  <p>真上の図に触れると、断面の位置が変わります。石と水は実際の時間で動き、岩の削れ方だけを300倍に早回ししています。</p>
+</div>
+
+<h2>書いてある法則</h2>
+<ul>
+  <li>石は、水に押される力と重力で動く。水面の上へ飛び出せば、空気の中を落ちる。</li>
+  <li>石が岩に当たると、岩の面に垂直な向きの勢い（運動エネルギー）に比例した体積が欠ける。2倍強い岩は、4分の1しか欠けない。</li>
+  <li>勢いを失った石は止まって積もる。積もった石の上に落ちた石は、岩を削らない。</li>
+  <li>石を押したぶん、川底近くの流れは弱まる。止まった石は、流れが十分に強ければまた動き出す。</li>
+  <li>水面は、水深より小さいくぼみには沿わず、その上を飛び越える。</li>
+</ul>
+<p>「滝」「淵」という処理はありません。前のプロトにあった、1回に削れる深さや段差の高さの上限もなくしました。</p>
+
+<h2>平らな岩から、なぜ滝が生まれるのか</h2>
+<p>計算の中では、次のことが起きていると読み取れます。わずかなくぼみができると、その下流側の壁に石が強く当たり、くぼみが深くなります。深くなると段差で流れが速まり、次の石はさらに強く落ちます。やがて淵に砂利がたまって底を守り、掘れる場所が下流へ移って、段差の列になります。</p>
+<p>これは人が決めた筋書きではないので、計算の都合で生まれた偽物でないかを確かめました。水路の幅はマス1つぶんに絞り、岩の時間で11.7時間後を比べています。</p>
+<table><thead><tr><th>条件</th><th>段差の数</th><th>間隔</th><th>落差（中央値）</th></tr></thead><tbody id="trials"></tbody></table>
+<p>マスを4倍細かくしても、間隔は約0.6 mのままでした。砂利が岩を覆う効果を外すと、1か所だけが深く掘れて列になりません。</p>
+<p>現実でも、<a href="https://www.nature.com/articles/s41586-019-0991-z">Scheingross らの水槽実験（2019）</a>で、均質で平らな人工の岩から滝が自然に生まれています。傾き、石の大きさ、岩の強さをこの実験に合わせました。実験の滝の高さは35 cmと38 cmで、計算の段差もその前後です。淵に砂利がたまって底を守る点も同じです。実験では滝が約20分で消えましたが、その時間の比較はまだしていません。</p>
+
+<h2>既存の式との答え合わせ</h2>
+<p>お使いの端末で計算し直しています。全部で10秒ほどかかります。</p>
+<div class="key">
+  <span><i style="width:22px;height:2px;background:var(--ink)"></i>式</span>
+  <span><i style="width:8px;height:8px;border-radius:50%;background:var(--water)"></i>計算</span>
+</div>
+<div id="tests"></div>
+
+<h2>合っていないこと</h2>
+<p>砂利に覆われた川底で運べる量は、実験式（Wong と Parker、2006）より多くなります。係数を合わせる調整はしていません。</p>
+<table><thead><tr><th>流れの強さ（シールズ数）</th><th>計算÷実験式</th></tr></thead><tbody id="capacity"><tr><td>計算中</td><td></td></tr></tbody></table>
+<p>このため、砂利を増やしすぎて岩が埋まる現象は、現実より起こりにくいと考えられます。石どうしの衝突を計算していないことが、原因の候補です。</p>
+
+<h2>まだ表せないこと</h2>
+<ul>
+  <li>削れる速さの目安には幅があります。岩の削れにくさの係数は、文献によって3倍ほど違います。</li>
+  <li>この画面のマスは5 cmです。2.4 cm以下のマスに比べて、削れる速さが半分以下になります。段差の間隔はほとんど変わりません。</li>
+  <li>高さのデータなので、滝の裏側がえぐれた形は表せません。水は深さ方向に平均しているため、滝つぼの渦もありません。</li>
+  <li>岩が割れてはがれる現象と、砂が水に浮いたまま岩を磨く効果は入っていません。</li>
+</ul>
+</main>
+<script type="module" src="src/rock-lab.js"></script>
+</body>
+</html>

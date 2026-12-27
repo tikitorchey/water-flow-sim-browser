@@ -8,7 +8,7 @@ export const TOP = [
 export const DEV = [
   { id: 'water-lab', name: '水の実験室', note: '水の流れを、理論解と比べながら確かめる', page: 'lab.html' },
   { id: 'sediment-lab', name: '土砂の実験室', note: '砂利・砂・泥がどこに積もるかを、理論解や水槽実験と比べながら確かめる', page: 'sediment-lab.html' },
-  { id: 'rock-lab', name: '岩の実験室' },
+  { id: 'rock-lab', name: '岩の実験室', note: '砂利が岩を削り、平らな川底に滝が生まれるのを、理論や水槽実験と比べながら確かめる', page: 'rock-lab.html' },
   { id: 'slope-lab', name: '斜面・岸・雨の実験室' },
   { id: 'detail-lab', name: '小さな地形の実験室' },
 ];
