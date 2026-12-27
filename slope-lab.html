@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>斜面・岸・雨の実験室</title>
+<meta name="claude:search" content="雨や川の流れで地面が崩れ、刻まれていく様子を立体で見る実験ページ。大雨で崖が崩れる、砂利の川が岸を削って網目状に分かれる、雨が山に谷と尾根を刻む、の3つの場面を選べる。土の強さ、雨、勾配を変えられ、理論解や実際の谷・川との比較つき。地すべり、河岸侵食、網状河川、地形シミュレーション。">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<link rel="stylesheet" href="lab.css">
+<style>
+  #scenes { margin-top: 18px; }
+  #lead { min-height: 3.2em; }
+  #view { position: relative; margin-top: 12px; }
+  #land { display: block; width: 100%; height: min(62vh, 560px); border-radius: 12px; background: var(--panel); cursor: grab; }
+  #land:active { cursor: grabbing; }
+  #zoom { position: absolute; right: 10px; top: 10px; display: flex; gap: 6px; }
+  #zoom button { width: 44px; padding: 0; font-size: 20px; }
+  #controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 0 24px; margin-top: 12px; }
+  #facts { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin: 14px 0 10px; }
+  #chart { height: 240px; max-width: 760px; }
+  #laws ul { margin: 8px 0 0; }
+  #laws h3 { margin-top: 16px; }
+  td:not(:first-child) { white-space: nowrap; }
+  .scroll { overflow-x: auto; }
+  @media (max-width: 760px) { #land { height: 48vh; } #places td:first-child { white-space: normal; } }
+</style>
+</head>
+<body>
+<main>
+<h1>斜面・岸・雨の実験室</h1>
+<p>本格化の段階4です。大きさも時間もまったく違う3つの現象を、別々に計算します。まだ互いにはつながっていません。</p>
+<div class="seg" id="scenes" role="group" aria-label="場面"></div>
+<p id="lead"></p>
+<div id="view">
+  <canvas id="land" tabindex="0" role="img" aria-label="計算中の地形を斜め上から見た立体。矢印キーで回せます"></canvas>
+  <div id="zoom"><button id="near" aria-label="近づく">＋</button><button id="far" aria-label="離れる">−</button></div>
+</div>
+<div class="key" id="legend"></div>
+<p id="probe">地形に触れると、その場所の値が出ます。横になぞると回ります。</p>
+<dl id="facts"></dl>
+<div id="controls"></div>
+<div class="seg"><button id="play">止める</button><button id="again">最初から</button></div>
+<h3 id="chartName"></h3>
+<svg id="chart" role="img" aria-labelledby="chartName"></svg>
+<p id="chartNote"></p>
+
+<h2>書いてある法則</h2>
+<div id="laws">
+  <h3>崖と雨</h3>
+  <ul>
+    <li>雨は土にしみ込んで地下水になり、低い方へゆっくり流れる。</li>
+    <li>土は粘着力と摩擦で持ちこたえる。地下水の圧力は、粒どうしを押し広げて摩擦を減らす。</li>
+    <li>地面の下に丸いすべり面を何百通りも置き、「持ちこたえる力 ÷ 滑ろうとする力」（安全率）を比べる。1を下回った塊が崩れる。</li>
+    <li>崩れた土は粘着力を失い、摩擦で止まるまで流れ下る。</li>
+  </ul>
+  <h3>川岸</h3>
+  <ul>
+    <li>砂利は、川底を引きずる力が限界を超えると転がる。総量は増えも減りもしない。</li>
+    <li>流れが曲がると、底の水は内側へ寄る。転がる砂利は、その向きと、重力で低い方へ引かれる向きの間へ動く。</li>
+    <li>流れは、岸の足元の砂利も同じ法則で削る。支えを失った岸は崩れる。草木の根は、岸の砂利を動きにくくする。</li>
+  </ul>
+  <h3>雨と山</h3>
+  <ul>
+    <li>雨水は低い方へ集まり、水が多く急な所ほど地面を強く削る。削る速さは、雨量と水深の式から導く。</li>
+    <li>岩は風化して土になる。土が厚いほど、下の岩は風化しにくい。</li>
+    <li>土は少しずつ低い方へずり落ち、勾配が限界に近づくと急に速くなる。限界を超えた斜面は崩れる。</li>
+    <li>地面は一定の速さで隆起する。</li>
+  </ul>
+</div>
+<p>「この高さで崩れる」「外岸を削る」「網目状に分かれる」「谷や尾根を置く」という処理はありません。</p>
+
+<h2>理論解との答え合わせ</h2>
+<p>お使いの端末で計算し直しています。全部で15秒ほどかかります。</p>
+<div class="key">
+  <span><i style="width:22px;height:2px;background:var(--ink)"></i>理論</span>
+  <span><i style="width:8px;height:8px;border-radius:50%;background:var(--water)"></i>計算</span>
+</div>
+<div id="tests"></div>
+<p>安全率が論文で公表されている斜面とも比べました。公表値は、ほかの計算ソフトと同じ簡易ビショップ法によるもので、<a href="https://arxiv.org/pdf/2412.01598">この論文</a>の例1と例2です。</p>
+<table><thead><tr><th>斜面</th><th>公表値</th><th>計算</th></tr></thead><tbody id="published"></tbody></table>
+
+<h2>実際の谷との答え合わせ</h2>
+<p>同じような谷が、ほぼ等しい間隔で並ぶ場所があります。<a href="https://planetarygeoscience.uchicago.edu/doc/Perron_et_al_2009.pdf">Perron らの研究（2009）</a>は、5か所の土の動きやすさと川の削る力の比を、谷の間隔とは別に測りました。その値だけを入れて、谷が自然に並ぶ間隔を計算しました。</p>
+<div class="scroll"><table id="places"><thead><tr><th>場所（米国）</th><th>実際の間隔</th><th>計算の間隔</th><th>計算÷実際</th></tr></thead><tbody id="valleys"></tbody></table></div>
+<p>10倍以上違う間隔の並びは再現できましたが、計算はどこも少し狭めです。谷の間隔に合わせる調整はしていません。</p>
+
+<h2>実際の砂利の川との答え合わせ</h2>
+<p>細い溝に水を流し、岸が削れて落ち着いた幅を、<a href="https://planetarygeoscience.uchicago.edu/doc/Parker_et_al_2007.pdf">実際の川72区間から求めた式（Parker ら, 2007）</a>と比べました。勾配は同じ式の値にそろえています。</p>
+<div class="scroll"><table><thead><tr><th>水量</th><th>粒の大きさ</th><th>実際の川の傾向</th><th>計算の幅</th><th>計算÷実際</th></tr></thead><tbody id="widths"></tbody></table></div>
+<p>水量が300倍違っても、同じ割合で合います。ただし、計算の幅はいつも3〜4割狭くなります。実際の川も同じ式のまわりで2倍ほどばらつくので範囲には入りますが、偏りの原因はまだ調べていません。</p>
+
+<h2>まだ表せないこと</h2>
+<ul>
+  <li>崖の土は、どこも同じ強さとみなしています。割れ目に沿って岩が落ちる崩れや、張り出した崖は扱えません。</li>
+  <li>雨がしみ込んで地下水面に届くまでの遅れは入っていません。実際には、深い崩れは雨より遅れて起こることがあります。</li>
+  <li>川岸の場面は、洪水が続いている状態だけを計算しています。水が引いて草木が戻る期間がないため、1本の流れのまま大きく蛇行し続ける川は、まだ安定して出ていません。</li>
+  <li>雨と山の場面では、川が運ぶ土砂は積もらず、そのまま外へ出ます。扇状地や谷底の平野はできません。</li>
+  <li>雨と山の川は1マス30 mより細いので、川幅は「水量の0.35乗に比例する」という実測の傾向で与えています。川の凹み具合は、この値に左右されます。</li>
+</ul>
+</main>
+<script type="module" src="src/slope-lab.js"></script>
+</body>
+</html>
