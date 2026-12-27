@@ -12,13 +12,27 @@ npm start   # http://localhost:8080
 npm test    # 計算部分の自動テスト
 ```
 
-- `http://localhost:8080` … 最初のプロト（目指す見た目の見本。計算は作り直し中）
-- `http://localhost:8080/lab.html` … 水の実験室（作り直した水の計算と、理論解との比較）
+- メニュー … `http://localhost:8080`
+  - ジオラマ … `#diorama`（目指す見た目の見本。計算は作り直し中）
+  - 開発用モード … `#dev`
+    - 水の実験室 … `#water-lab`（作り直した水の計算と、理論解との比較）
+
+`diorama.html` と `lab.html` は、メニューを通さず直接開くこともできます。
+
+### 実験室を足す
+
+1. `lab.html` のような独立したページを作る。
+2. `src/scenes.js` の `DEV` で、該当する段に `page` と `note` を書く。
+
+場面は iframe の中に開き、メニューに戻ると計算ごと止まります。
 
 ## 構成
 
 | ファイル | 役割 |
 | --- | --- |
+| `index.html` / `src/menu.js` | 入口のメニュー。場面を iframe で開く |
+| `src/scenes.js` | メニューに並ぶ場面の一覧 |
+| `src/scenery.js` | メニューの背景で山が削れていく様子 |
 | `src/terrain.js` | 山の形、地層、岩の種類（削れやすさ、崖として立てる高さ） |
 | `src/sim.js` | 水と土砂の計算。係数は `PARAMS` にまとめてある |
 | `src/landforms.js` | できた地形（谷、峡谷、崖、扇状地、湖）の見分け |

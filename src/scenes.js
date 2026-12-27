@@ -1,0 +1,25 @@
+// メニューの中身。実験室を足すときは、ページを作って DEV の該当する段に page と note を書く。
+
+/** id はアドレスの # に入る（半角英数とハイフン）。page のないものは準備中として並ぶ */
+export const TOP = [
+  { id: 'diorama', name: 'ジオラマ', note: '山に水源を置いて、谷や崖ができるのを眺める', page: 'diorama.html' },
+];
+
+export const DEV = [
+  { id: 'water-lab', name: '水の実験室', note: '水の流れを、理論解と比べながら確かめる', page: 'lab.html' },
+  { id: 'sediment-lab', name: '土砂の実験室' },
+  { id: 'rock-lab', name: '岩の実験室' },
+  { id: 'slope-lab', name: '斜面・岸・雨の実験室' },
+  { id: 'detail-lab', name: '小さな地形の実験室' },
+];
+
+/** # の値から、開く画面を決める。知らない値や準備中のものはメニューに戻す */
+export function resolve(hash) {
+  const id = hash.replace(/^#/, '');
+  if (id === 'dev') return { view: 'dev' };
+  for (const [parent, list] of [['top', TOP], ['dev', DEV]]) {
+    const scene = list.find((s) => s.id === id && s.page);
+    if (scene) return { view: 'scene', parent, scene };
+  }
+  return { view: 'top' };
+}

@@ -12,6 +12,10 @@ const FLOWS = [['細流', 0.08], ['小川', 0.2], ['川', 0.45], ['大河', 1.0]
 const SPEEDS = [['ゆっくり', 60], ['はやい', 240], ['最速', 5000]];
 const MAX_SOURCES = 5;
 
+// メニュー（menu.js）の枠の中で開かれたときの親。直接開いたときは null
+let shell = null;
+try { if (window.parent !== window && window.parent.takeSnapshot) shell = window.parent; } catch { /* 別サイトの枠の中 */ }
+
 function boot(saved = {}) {
   const canvas = $('view');
   let renderer;
@@ -319,6 +323,7 @@ function boot(saved = {}) {
   function watch(on) {
     watching = on;
     document.body.classList.toggle('watching', on);
+    shell?.setImmersive(on);
     if (on) { select(-1); openPanel(null); toast('画面をタップすると戻ります'); }
     redraw = true;
   }
@@ -373,11 +378,10 @@ function boot(saved = {}) {
     });
   });
 
-  window.claude?.hot?.snapshot?.(() => ({
+  window.snapshot = () => ({
     preset: state.preset, sources: state.sources, speed: state.speed, limited: power.limited, power: power.value,
     camera: { yaw: camera.yaw, pitch: camera.pitch, zoom: camera.zoom, target: camera.target },
-  }));
+  });
 }
 
-if (window.claude?.hot?.ready) window.claude.hot.ready((data) => boot(data || {}));
-else boot(window.claude?.hot?.data ?? {});
+boot(shell?.takeSnapshot?.() ?? {});
