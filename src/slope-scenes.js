@@ -185,7 +185,7 @@ export class MountainScene {
     const { land } = this, { nx, ny, dx, z, area, slope, soil } = land, { theta, points } = concavity(land, 5e5);
     let highest = 0, sum = 0, bare = 0, dirt = 0;
     for (let i = 0; i < z.length; i++) { highest = Math.max(highest, z[i]); sum += z[i]; dirt += soil[i]; if (soil[i] < 0.05 && !land.fixed[i]) bare++; }
-    const layers = { area: Float32Array.from(area), slope: Float32Array.from(slope), soil: Float32Array.from(soil), hard: Float32Array.from(land.hardness), lake: Float32Array.from(z, (v, i) => land.filled[i] - v) };
+    const layers = { area: Float32Array.from(area), slope: Float32Array.from(slope), soil: Float32Array.from(soil), hard: Float32Array.from(land.hardness), lake: Float32Array.from(slope, (v, i) => (v === 0 && !land.fixed[i] ? 1 : 0)) };
     return { nx, ny, dx, height: Float32Array.from(z), layers, points, theta,
       facts: { years: land.time, highest, mean: sum / z.length, bare: bare / z.length, soil: dirt / z.length, theta, hack: hack(land, 1e5), lifted: land.lifted, gone: land.gone } };
   }
