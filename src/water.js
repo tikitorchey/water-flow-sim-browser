@@ -36,7 +36,8 @@ export class Water {
     this.edges = { west: { type: 'open' }, east: { type: 'open' }, north: { type: 'open' }, south: { type: 'open' }, ...edges };
     this.stride = nx + 2 * PAD;
     const size = (this.size = this.stride * (ny + 2 * PAD));
-    for (const key of ['z', 'h', 'hu', 'hv', 'h0', 'hu0', 'hv0', 'dh', 'dhu', 'dhv', 'rain']) this[key] = new Float64Array(size);
+    for (const key of ['z', 'h', 'hu', 'hv', 'h0', 'hu0', 'hv0', 'dh', 'dhu', 'dhv', 'rain', 'fx', 'fy']) this[key] = new Float64Array(size);
+    // fx・fy: 右・下のマスへ流れた水の累計（m²）。土砂を運ぶ計算が使い、使うたびに0へ戻す
     // 1列ぶんの作業用。左右の境目での水深・水面・流速
     const line = Math.max(nx, ny) + 2 * PAD;
     for (const key of ['hL', 'hR', 'eL', 'eR', 'uL', 'uR', 'vL', 'vR']) this[key] = new Float64Array(line);
@@ -54,14 +55,7 @@ export class Water {
   at(x, y) { return (y + PAD) * this.stride + x + PAD; }
 
   setBed(bed) {
-    const { nx, ny } = this;
-    // 外側のマスは、縁の勾配をそのまま延長する
-    const line = (get, n, k) => (k < 0 ? get(0) + k * (get(Math.min(1, n - 1)) - get(0))
-      : k >= n ? get(n - 1) + (k - n + 1) * (get(n - 1) - get(Math.max(0, n - 2))) : get(k));
-    for (let y = -PAD; y < ny + PAD; y++) {
-      const row = (x) => line((k) => bed[k * nx + x], ny, y);
-      for (let x = -PAD; x < nx + PAD; x++) this.z[this.at(x, y)] = line(row, nx, x);
-    }
+    for (let y = 0; y < this.ny; y++) for (let x = 0; x < this.nx; x++) this.z[this.at(x, y)] = bed[y * this.nx + x];
   }
 
   /** 水深（と流速）を関数で決める。(x, y) はマスの番号 */
@@ -95,7 +89,7 @@ export class Water {
   /** 縁の外側のマスに、縁の条件に合う水を入れる */
   applyEdges() {
     const { nx, ny } = this;
-    const run = (edge, count, inner, outer, normal, tangent, inward) => {
+    const run = (edge, count, depthwise, inner, outer, normal, tangent, inward) => {
       for (let k = 0; k < count; k++) {
         for (let p = 1; p <= PAD; p++) {
           const o = outer(k, p), i = edge.type === 'wall' ? inner(k, p - 1) : inner(k, 0);
@@ -107,23 +101,26 @@ export class Water {
             if (edge.flow !== undefined) qn = edge.flow * inward;
           }
           this.h[o] = h; normal[o] = qn; tangent[o] = this.h[i] > DRY ? (tangent[i] * h) / this.h[i] : 0;
+          // 外側の地面は、縁の傾きを延長する（川底が変わっても追従する）
           if (edge.type === 'wall') this.z[o] = this.z[i];
+          else this.z[o] = this.z[i] + p * (this.z[i] - this.z[depthwise > 1 ? inner(k, 1) : i]);
           // 外側の地面が高いと縁に水がたまるので、流れ出る縁では縁の高さより上げない
-          else if (edge.type === 'open') this.z[o] = Math.min(this.z[o], this.z[i]);
+          if (edge.type === 'open') this.z[o] = Math.min(this.z[o], this.z[i]);
         }
       }
     };
     const { west, east, north, south } = this.edges;
-    run(west, ny, (k, p) => this.at(p, k), (k, p) => this.at(-p, k), this.hu, this.hv, 1);
-    run(east, ny, (k, p) => this.at(nx - 1 - p, k), (k, p) => this.at(nx - 1 + p, k), this.hu, this.hv, -1);
-    run(north, nx, (k, p) => this.at(k, p), (k, p) => this.at(k, -p), this.hv, this.hu, 1);
-    run(south, nx, (k, p) => this.at(k, ny - 1 - p), (k, p) => this.at(k, ny - 1 + p), this.hv, this.hu, -1);
+    run(west, ny, nx, (k, p) => this.at(p, k), (k, p) => this.at(-p, k), this.hu, this.hv, 1);
+    run(east, ny, nx, (k, p) => this.at(nx - 1 - p, k), (k, p) => this.at(nx - 1 + p, k), this.hu, this.hv, -1);
+    run(north, nx, ny, (k, p) => this.at(k, p), (k, p) => this.at(k, -p), this.hv, this.hu, 1);
+    run(south, nx, ny, (k, p) => this.at(k, ny - 1 - p), (k, p) => this.at(k, ny - 1 + p), this.hv, this.hu, -1);
   }
 
   /** 水のある範囲を調べ、波が1マスを越えない範囲でいちばん長い時間刻み（秒）を返す */
   stableStep() {
     const { nx, ny, h, hu, hv, rain, row, col } = this;
-    let fastest = 0;
+    // 乾いた地面に水が出始めるときのために、波の速さの下限を置く（水深がマスの2%のときの速さ）
+    let fastest = Math.sqrt(GRAVITY * 0.02 * this.dx);
     row.lo.fill(nx); row.hi.fill(-1); col.lo.fill(ny); col.hi.fill(-1);
     for (let y = 0; y < ny; y++) {
       for (let x = 0, i = this.at(0, y); x < nx; x++, i++) {
@@ -149,11 +146,11 @@ export class Water {
         range.hi[l] = feeding ? cells - 1 : b < 0 ? -1 : Math.min(cells - 1, b + 2);
       }
     }
-    return fastest > 0 ? (this.cfl * this.dx) / fastest : Infinity;
+    return (this.cfl * this.dx) / fastest;
   }
 
   /** 1方向ぶんの流束を足し合わせる。q は進む向きの流量、r はそれに直交する流量 */
-  sweep(range, cells, step, start, q, r, dq, dr) {
+  sweep(range, cells, step, start, q, r, dq, dr, flux, share) {
     const { h, z, dh, hL, hR, eL, eR, uL, uR, vL, vR } = this;
     const scale = 1 / this.dx;
     let out = 0;
@@ -203,6 +200,7 @@ export class Water {
           }
           fr = fh * (fh > 0 ? vR[f] : vL[f + 1]);
         }
+        flux[i] += fh * share;
         if (f >= PAD) {
           dh[i] -= fh * scale; dr[i] -= fr * scale;
           dq[i] -= (fq + 0.5 * GRAVITY * (ha * ha - p * p)) * scale;
@@ -226,8 +224,8 @@ export class Water {
     const { nx, ny, h, hu, hv, dh, dhu, dhv, rain, stride, row } = this;
     this.applyEdges();
     dh.fill(0); dhu.fill(0); dhv.fill(0);
-    const out = this.sweep(this.row, nx, 1, (l) => this.at(0, l), hu, hv, dhu, dhv)
-      + this.sweep(this.col, ny, stride, (l) => this.at(l, 0), hv, hu, dhv, dhu);
+    const out = this.sweep(this.row, nx, 1, (l) => this.at(0, l), hu, hv, dhu, dhv, this.fx, 0.5 * dt)
+      + this.sweep(this.col, ny, stride, (l) => this.at(l, 0), hv, hu, dhv, dhu, this.fy, 0.5 * dt);
     const rough = dt * GRAVITY * this.manning ** 2;
     for (let y = 0; y < ny; y++) {
       for (let i = this.at(row.lo[y], y), end = this.at(row.hi[y], y); i <= end; i++) {
@@ -249,7 +247,7 @@ export class Water {
   /** 1回進める。@returns 進んだ時間（秒） */
   step(limit = Infinity) {
     const { h, hu, hv, h0, hu0, hv0 } = this;
-    const dt = Math.min(limit, this.stableStep(), 0.1 * this.dx);
+    const dt = Math.min(limit, this.stableStep());
     h0.set(h); hu0.set(hu); hv0.set(hv);
     const first = this.advance(dt), second = this.advance(dt);
     let rain = 0;
