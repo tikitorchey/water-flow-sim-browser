@@ -33,6 +33,7 @@ h1:focus { outline: none; }
 #menu header, #items { position: relative; width: 100%; max-width: 440px; }
 h1 { font-weight: 900; font-size: clamp(38px, 11vw, 64px); line-height: 1.05; text-wrap: balance; }
 #lead { margin-top: 12px; max-width: 24em; }
+#version { position: relative; margin-top: -20px; font-size: 14px; color: var(--soft); }
 #items { list-style: none; background: rgb(12 32 38 / .82); border-radius: 16px; overflow: hidden; }
 #items li + li { border-top: 1px solid #ffffff1f; }
 #items li > * { display: grid; gap: 2px; padding: 14px 18px; }

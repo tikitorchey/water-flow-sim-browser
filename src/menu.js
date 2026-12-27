@@ -1,7 +1,7 @@
 // 入口のメニュー。各場面は独立したページで、枠（iframe）の中に開く。
 // 枠を外せばその場面の計算も描画も止まるので、場面どうしは互いに影響しない。
 
-import { DEV, TOP, resolve } from './scenes.js';
+import { DEV, TOP, VERSION, resolve } from './scenes.js';
 import { startScenery } from './scenery.js';
 
 const $ = (id) => document.getElementById(id);
@@ -23,6 +23,7 @@ const sceneItem = (s) => item(s.page ? { ...s, href: `#${s.id}` } : { name: s.na
 function showMenu(dev) {
   $('title').textContent = dev ? '開発用モード' : GAME;
   $('lead').textContent = dev ? 'シミュレーションの仕組みを、段階ごとに確かめる場所です。' : '水が山を削り、谷や崖をつくる。';
+  $('version').textContent = `バージョン ${VERSION}`;
   $('items').replaceChildren(...(dev
     ? [...DEV.map(sceneItem), item({ name: 'メニューに戻る', href: '#menu', className: 'back' })]
     : [...TOP.map(sceneItem), item({ name: '開発用モード', note: '水などの計算を、実験室で確かめる', href: '#dev' })]));
