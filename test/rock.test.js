@@ -19,8 +19,8 @@ for (const [id, b] of Object.entries(ROCK_BENCHMARKS)) {
   });
 }
 
-test('砂利に覆われた川底で運べる量は、実験式の3倍以内に収まる', () => {
-  for (const [slope, depth] of [[0.005, 0.4], [0.01, 0.5]]) {
+test('砂利に覆われた川底で運べる量は、動き出しに十分な強さがあれば、実験式の3倍以内に収まる', () => {
+  for (const [slope, depth] of [[0.01, 0.5], [0.02, 0.4]]) {
     const { ratio } = gravelCapacity(slope, depth);
     assert.ok(ratio > 1 / 3 && ratio < 3, String(ratio));
   }

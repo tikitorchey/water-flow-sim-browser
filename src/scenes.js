@@ -1,5 +1,8 @@
 // メニューの中身。実験室を足すときは、ページを作って DEV の該当する段に page と note を書く。
 
+/** develop から main へマージするたびに上げる。package.json の version と同じ値にする */
+export const VERSION = '0.0.1';
+
 /** id はアドレスの # に入る（半角英数とハイフン）。page のないものは準備中として並ぶ */
 export const TOP = [
   { id: 'diorama', name: 'ジオラマ', note: '山に水源を置いて、谷や崖ができるのを眺める', page: 'diorama.html' },

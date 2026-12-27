@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { DEV, TOP, resolve } from '../src/scenes.js';
+import { DEV, TOP, VERSION, resolve } from '../src/scenes.js';
 
 test('メニューに並ぶ場面のページがあり、# の名前から開ける', () => {
   const all = [...TOP, ...DEV];
@@ -12,6 +12,10 @@ test('メニューに並ぶ場面のページがあり、# の名前から開け
     assert.ok(existsSync(new URL(`../${s.page}`, import.meta.url)), s.page);
     assert.equal(resolve(`#${s.id}`).scene, s);
   }
+});
+
+test('画面に出すバージョンは package.json と同じ', () => {
+  assert.equal(VERSION, JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version);
 });
 
 test('水の実験室は開発用モードの中にある', () => {
