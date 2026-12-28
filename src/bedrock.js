@@ -66,6 +66,7 @@ export class Bedrock {
     // 谷の壁の計算（walls.js）が使う。そのマスで跳ねている砂利が、壁 1 m² に1秒にぶつけるエネルギー（W/m²）と、跳ぶ高さ（m）
     this.side = new Float64Array(sediment.water.size);
     this.band = new Float64Array(sediment.water.size);
+    this.parts = []; // 岩から粒を生む、ほかの計算（falls.js など）。収支に足す
     sediment.hooks.push((dt) => this.wear(dt));
   }
 
@@ -91,7 +92,7 @@ export class Bedrock {
       for (let x = row.lo[y], i = w.at(x, y); x <= row.hi[y]; x++, i++) {
         const d = h[i];
         if (d <= DRY || pull[i] <= 0) continue;
-        const flow = Math.hypot(hu[i], hv[i]);
+        const flow = Math.hypot(s.qx[i], s.qy[i]); // 流れを代表する流量（sediment.js の qx, qy）
         // 砂利ごとに、流れている量と当たる勢いから「1秒に当たるエネルギー ÷ (chip の逆数)」を求める
         let hit = 0, moving = 0;
         for (let k = 0; k < n; k++) {
@@ -133,6 +134,8 @@ export class Bedrock {
         if (v > deepest) deepest = v;
       }
     }
+    // 重ねたほかの計算（滝つぼなど）が、前の回に岩を下げたいちばん速い速さ（m/秒、早回し前）も含める
+    for (const p of this.parts) if (p.fastest) deepest = Math.max(deepest, p.fastest * dt * this.haste * s.haste);
     // 1回に下げる深さが大きすぎると、覆いの変化が追いつかない。そのときは早回しを下げる
     const scale = deepest > this.most ? this.most / deepest : 1;
     this.slowed = scale;
@@ -155,7 +158,11 @@ export class Bedrock {
 
   /** 粒ごとの収支（m³）。sediment.ledger() に、岩から生まれた量と、欠けて移った量を足す */
   ledger() {
-    return this.sediment.ledger().map((l, k) => ({ ...l, made: this.made[k], worn: this.worn[k], gained: this.gained[k] }));
+    return this.sediment.ledger().map((l, k) => {
+      let made = this.made[k], out = l.out;
+      for (const p of this.parts) { made += p.made[k]; out += p.away[k]; }
+      return { ...l, out, made, worn: this.worn[k], gained: this.gained[k] };
+    });
   }
 
   /** (x, y) で岩が削れた深さ（m） */

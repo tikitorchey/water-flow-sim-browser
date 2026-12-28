@@ -9,6 +9,8 @@ function frame() {
   const { water: w, sediment: s, bedrock: r, nx, ny } = scene, size = nx * ny;
   const depth = new Float32Array(size), thick = new Float32Array(size), ground = new Float32Array(size), cut = new Float32Array(size);
   const hard = new Uint8Array(size), mix = new Float32Array(size * 3);
+  const F = scene.falls, lips = F ? new Float32Array(size) : null;
+  let count = 0, highest = 0;
   const strength = ROCKS[scene.rock].strength;
   let deepest = 0;
   for (let y = 0; y < ny; y++) {
@@ -18,6 +20,7 @@ function frame() {
       hard[k] = strength(x, y, s.rock[i]) > 4e6 ? 1 : 0;
       if (cut[k] > deepest) deepest = cut[k];
       mix.set(a.mix, k * 3);
+      if (F && F.drop[i] > 0) { lips[k] = F.drop[i]; if (F.drop[i] >= 1) { count++; highest = Math.max(highest, F.drop[i]); } }
     }
   }
   ready = false;
@@ -30,12 +33,13 @@ function frame() {
     flood: s.age, years: r.time / 3.156e7, slowed: r.slowed, removed: r.removed, ledger: (W ?? r).ledger(),
     width: (wide * scene.dx) / (ny - 10),
     walls: W && { falls: W.falls, fallen: W.fallen, chipped: W.chipped, slips: W.slips.length, slid: W.slid },
-  }, [depth.buffer, thick.buffer, ground.buffer, cut.buffer, hard.buffer, mix.buffer]);
+    lips, drops: F && { count, highest, removed: F.removed, fallen: F.fallen, falls: F.falls },
+  }, [depth.buffer, thick.buffer, ground.buffer, cut.buffer, hard.buffer, mix.buffer, ...(lips ? [lips.buffer] : [])]);
 }
 
 self.onmessage = ({ data }) => {
   if (data.type === 'start') {
-    scene = { ...createValley({ ...data, walls: data.walls ? { gsi: data.gsi } : null }), rock: data.rock };
+    scene = { ...createValley({ ...data, walls: data.walls ? { gsi: data.gsi } : null, falls: data.falls ? {} : null }), rock: data.rock };
     const { water: w, nx, ny } = scene, start = new Float32Array(nx * ny);
     for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) start[y * nx + x] = scene.bedrock.start[w.at(x, y)];
     self.postMessage({ type: 'start', start });

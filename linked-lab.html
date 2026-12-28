@@ -45,6 +45,7 @@
     <h3 id="supplyLabel">送る砂利（1秒あたり。砂も同じ量、泥は半分）</h3><div class="seg" id="supplies" role="group" aria-labelledby="supplyLabel"></div>
     <h3 id="hasteLabel">岩の早回し（土砂の20倍に、さらに掛ける）</h3><div class="seg" id="hastes" role="group" aria-labelledby="hasteLabel"></div>
     <h3 id="wallLabel">谷の壁</h3><div class="seg" id="walls" role="group" aria-labelledby="wallLabel"></div>
+    <h3 id="dropLabel">滝（段で水が宙に飛ぶか）</h3><div class="seg" id="drops" role="group" aria-labelledby="dropLabel"></div>
     <h3 id="jointLabel">岩の割れ目</h3><div class="seg" id="joints" role="group" aria-labelledby="jointLabel"></div>
     <h3 id="modeLabel">色分け</h3><div class="seg" id="modes" role="group" aria-labelledby="modeLabel"></div>
     <div class="seg"><button id="play">止める</button><button id="again">最初から</button></div>
@@ -54,6 +55,8 @@
       <div><dt>削れた岩</dt><dd id="removed">–</dd></div>
       <div><dt>谷の幅（平均）</dt><dd id="width">–</dd></div>
       <div><dt>えぐれた壁の崩れ</dt><dd id="falls">–</dd></div>
+      <div><dt>水が宙に飛ぶ所（落差1 m以上）</dt><dd id="dropCount">–</dd></div>
+      <div><dt>滝つぼで削れた岩</dt><dd id="plunge">–</dd></div>
       <div><dt>大きな斜面の崩れ</dt><dd id="slips">–</dd></div>
       <div><dt>洪水が続いた時間（土砂）</dt><dd id="flood">–</dd></div>
     </dl>
@@ -76,6 +79,8 @@
   <li>跳ねる砂利は、川底近くの乱れで横にも揺さぶられ、壁の足元にも当たる。当たるのは、砂利が跳ぶ高さ（10 cmほど）の帯だけ。川底に積もった砂利は、壁を守らない。</li>
   <li>足元がえぐれて、上の岩がひさしとして持ちこたえられなくなると、岩は板状に折れて落ち、砂利・砂・泥になる。</li>
   <li>半年ごとに谷全体の斜面の安全率を調べ、1を下回った塊を崩して流す（斜面の実験室と同じ計算）。地下水は川の水面から谷の地下へしみ込む。</li>
+  <li>上のマスの川底が下のマスの水面より高い所では、水は縁から宙に飛ぶ。落ちた水は下の水に突っ込んで弱まり、底に届いた勢いで、水に混じった砂利が岩をたたく。突っ込む水は底の粒も巻き上げる。</li>
+  <li>滝つぼは横にも広がって滝の裏の壁をえぐり、上の岩がひさしとして持ちこたえられなくなると板状に折れて落ちる。</li>
   <li>岩の塊は、割れ目が多いほど、割れ目のない岩よりずっと弱い。</li>
 </ul>
 <p>「滝」「峡谷」「段丘」「砂利が多すぎると削れない」「谷が横に広がる」という処理はありません。岩が欠ける量は、岩の実験室で1粒ずつの計算と2割以内で合うことを確かめた Sklar と Dietrich（2004）の式です。砂利を1粒ずつ追うと数 km の谷には重すぎるので、その平均の結果を、土砂の計算と同じマスで使っています。</p>
