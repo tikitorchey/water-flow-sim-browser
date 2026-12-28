@@ -2,7 +2,7 @@
 //
 // どの試験も「初期の水」と「縁の条件」を渡すだけで、答えの形は Water には伝えない。
 
-import { GRAVITY as g, Water } from './water.js';
+import { GRAVITY as g, VISCOSITY, Water } from './water.js';
 
 const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
 /** 水深の誤差。ずれの合計 ÷ 理論の水深の合計 */
@@ -120,6 +120,16 @@ export const BENCHMARKS = {
       const at = root((x) => force(fast(z(x))) - force(slow(z(x))), 10.6, 12);
       const want = h.map((_, i) => { const x = (i + 0.5) * dx; return x < 10 ? upstream(z(x)) : x < at ? fast(z(x)) : slow(z(x)); });
       return { error: relative(h, want), plot: profile(dx, bed, h, want) };
+    },
+  },
+  film: {
+    name: '坂を流れる薄い水膜', limit: 0.02, axis: '厚さ（mm）',
+    about: '勾配10%の坂を、厚さ1 mmに満たない水が流れる。乱れが起きず、水の粘り気だけで速さが決まるので、Nusselt の厳密解と比べられる。',
+    run(nx = 100) {
+      const dx = 0.05, q = 5e-5, slope = 0.1, depth = Math.cbrt((3 * VISCOSITY * q) / (g * slope)), bed = (i) => (nx - 1 - i) * dx * slope;
+      const { h } = flume({ nx, dx, bed, edges: { west: { type: 'fixed', flow: q, depth }, east: { type: 'open' } }, depth: () => depth / 2, until: 200 });
+      const want = h.map(() => depth), mm = (v) => v.map((d) => d * 1000);
+      return { error: relative(h, want), plot: profile(dx, () => 0, mm(h), mm(want)) };
     },
   },
   bowl: {

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>小さな地形の実験室</title>
+<meta name="claude:search" content="滝つぼと甌穴ができる様子を縦の断面で見る実験ページ。落ちる水や渦に運ばれた砂利が、1粒ずつ岩に当たって削る。滝つぼは水槽実験の深さと、甌穴は野外で測られた直径と深さと比べられる。水の流れの理論との比較つき。侵食、滝、ポットホール、地形シミュレーション。">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<main>
+<h1>小さな地形の実験室</h1>
+<p>本格化の段階5のうち、滝つぼと甌穴です。水の中の砂利の動きを追い、岩に当たった勢いの分だけ岩を減らします。</p>
+<div id="stage">
+  <canvas id="map" role="img" aria-label="穴を縦に切った断面。岩、水の速さ、砂利の粒"></canvas>
+  <div>
+    <h3 id="kindLabel">作る地形</h3><div class="seg" id="kinds" role="group" aria-labelledby="kindLabel"></div>
+    <div id="controls"></div>
+    <div class="key" id="legend"></div>
+    <div class="seg"><button id="play">止める</button><button id="again">最初から</button></div>
+    <p id="state" role="status"></p>
+    <dl>
+      <div><dt>水が流れ続けた時間</dt><dd id="age">0時間</dd></div>
+      <div><dt>早回し</dt><dd id="haste">1倍</dd></div>
+      <div><dt>岩の底までの深さ</dt><dd id="depth">–</dd></div>
+      <div><dt id="widthLabel">平均の直径</dt><dd id="width">–</dd></div>
+    </dl>
+  </div>
+  <div class="wide">
+    <h3 id="chartTitle"></h3>
+    <svg id="chart" role="img" aria-labelledby="chartTitle" style="height:240px"></svg>
+    <p id="chartNote"></p>
+  </div>
+</div>
+
+<h2>書いてある法則</h2>
+<ul>
+  <li>水は増えも減りもせず、勢い（運動量）を保って流れる。回る流れも同じ式で解く。</li>
+  <li>砂利は、重さと、水に押される力と、乱れで動く。岩に当たると跳ね返る。</li>
+  <li>岩は、砂利が当たった場所だけが、当たった勢い（重さ×速さの2乗）に比例して減る。岩が強いほど減りにくい。</li>
+  <li>岩の上に砂利が重なっていると、その分だけ岩に届かない。底の流れが弱いと、砂利は積もって止まる。</li>
+</ul>
+<p>「滝つぼ」「甌穴」を作る処理はなく、深さや幅の上限も決めていません。2つの場面で違うのは、水の入り方と、岩と石の設定だけです。岩の減り方の係数は <a href="https://authors.library.caltech.edu/84105">Scheingross と Lamb（2017）</a>の値をそのまま使い、実験に合わせた調整はしていません。</p>
+
+<h2>理論や既存の実験との答え合わせ</h2>
+<p>お使いの端末で計算し直しています。全部で20秒ほどかかります。</p>
+<div class="key">
+  <span><i style="width:22px;height:2px;background:var(--ink)"></i>理論・実験式</span>
+  <span><i style="width:8px;height:8px;border-radius:50%;background:var(--water)"></i>計算</span>
+  <span><i style="width:10px;height:10px;border:2px solid var(--ink);border-radius:50%"></i>既存の実験・計算</span>
+</div>
+<div id="tests"></div>
+
+<h2>滝つぼ：水槽実験との答え合わせ</h2>
+<p>発泡材の岩に小さな滝を落とし、滝つぼを自然に掘らせた<a href="https://authors.library.caltech.edu/75194">Scheingross らの実験（2017）</a>と、同じ水量、落差、砂利、岩の強さで計算しました。</p>
+<div id="pools"></div>
+
+<h2>甌穴：野外の実測との答え合わせ</h2>
+<div id="holes"></div>
+
+<h2>まだ表せないこと</h2>
+<ul>
+  <li>軸のまわりに同じ形が続くと仮定しています。滝の裏側だけがえぐれる、甌穴どうしがつながる、といった片寄った形は出ません。</li>
+  <li>甌穴の渦は、速さと大きさをこちらで与えています。川の流れから渦が自然に生まれる所は、まだ計算していません。</li>
+  <li>岩が減るのは砂利の衝突だけです。石が底をこする摩耗、割れ目から岩がはがれる現象、水に溶ける現象は入っていません。</li>
+  <li>砂利どうしの衝突と、石がすり減って小さくなることは入っていません。</li>
+  <li>滝の水に混じる空気の泡は入っていません。</li>
+</ul>
+</main>
+<script type="module" src="src/detail-lab.js"></script>
+</body>
+</html>

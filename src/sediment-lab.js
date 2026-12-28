@@ -9,18 +9,21 @@ const river = worker(), checker = worker();
 const MIXES = { all: ['3種類', [0.3, 0.4, 0.3]], gravel: ['砂利だけ', [1, 0, 0]], sand: ['砂だけ', [0, 1, 0]], mud: ['泥だけ', [0, 0, 1]] };
 const COLORS = [[224, 123, 57], [239, 210, 122], [154, 134, 216]]; // 砂利・砂・泥
 const THIN = [70, 62, 48], THICK = [250, 226, 160], WATER = [70, 165, 190];
-/** 水槽実験の勾配と、tools/fan-experiment.mjs で計算した勾配。[粒径 µm, 水量 cm³/s, 実験, 計算] */
+/**
+ * 水槽実験の勾配との比較（tools/fan-experiment.mjs の結果）。
+ * [粒径 µm, 水量 cm³/s, 実験, 直す前の計算, 今の計算, 川筋の幅を実験に合わせた理論]
+ */
 const FANS = [
-  [160, 475, 0.052, 0.051],
-  [160, 230, 0.082, 0.096],
-  [160, 120, 0.124, 0.162],
-  [270, 465, 0.055, 0.058],
-  [270, 230, 0.087, 0.116],
-  [270, 120, 0.13, 0.183],
-  [460, 465, 0.058, 0.071],
-  [460, 230, 0.086, 0.138],
-  [460, 120, 0.125, 0.211],
-  [550, 230, 0.1, 0.145],
+  [160, 475, 0.052, 0.055, 0.038, 0.047],
+  [160, 230, 0.082, 0.108, 0.06, 0.079],
+  [160, 120, 0.124, 0.194, 0.084, 0.119],
+  [270, 465, 0.055, 0.064, 0.044, 0.051],
+  [270, 230, 0.087, 0.118, 0.07, 0.082],
+  [270, 120, 0.13, 0.206, 0.096, 0.123],
+  [460, 465, 0.058, 0.074, 0.054, 0.054],
+  [460, 230, 0.086, 0.131, 0.086, 0.087],
+  [460, 120, 0.125, 0.219, 0.117, 0.13],
+  [550, 230, 0.1, 0.138, 0.094, 0.09],
 ];
 const state = { scene: 'fan', mix: 'all', supply: 2, haste: 40, mode: 'grain', playing: true };
 let latest = null;
@@ -129,7 +132,7 @@ $('map').onpointermove = $('map').onpointerdown = (e) => {
 };
 
 // 答え合わせ
-$('fans').innerHTML = FANS.map(([d, q, a, b]) => `<tr><td>${(d / 1000).toFixed(2)} mm</td><td>${q} cm³/秒</td><td>${a.toFixed(3)}</td><td>${b.toFixed(3)}</td><td>${(b / a).toFixed(1)}倍</td></tr>`).join('');
+$('fans').innerHTML = FANS.map(([d, q, real, ...calc]) => `<tr><td>${(d / 1000).toFixed(2)} mm</td><td>${q}</td><td>${real.toFixed(3)}</td>${calc.map((v) => `<td>${v.toFixed(3)}<br><small>${(v / real).toFixed(2)}倍</small></td>`).join('')}</tr>`).join('');
 $('tests').innerHTML = Object.entries(SEDIMENT_BENCHMARKS).map(([id, b]) => `<article id="test-${id}"><h3>${b.name}</h3><p class="verdict">計算中</p><svg role="img" aria-label="${b.name}の、理論と計算の比較"></svg><p>${b.about}</p></article>`).join('');
 const plots = {};
 function plot(id) {
