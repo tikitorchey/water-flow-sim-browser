@@ -21,7 +21,7 @@ function cuts({ water: w, sediment: s, bedrock: r, nx, ny }) {
 }
 
 test('谷で、岩と粒の総量が保たれ、値が壊れない（壁は崩さない）', () => {
-  const v = createValley({ rockHaste: 3000, walls: null });
+  const v = createValley({ rockHaste: 3000, walls: null, falls: null });
   while (v.bedrock.time < 3 * YEAR) v.sediment.step();
   assert.ok(v.bedrock.removed > 0);
   for (const l of v.bedrock.ledger()) {

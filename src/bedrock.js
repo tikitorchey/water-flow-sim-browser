@@ -20,6 +20,7 @@
 
 import { chip } from './rock.js';
 import { DRY, GRAVITY as g } from './water.js';
+import { World } from './world.js';
 
 /** Sklar & Dietrich (2004) が式を合わせたときの、粒が動き出すシールズ数 */
 const START = 0.03;
@@ -36,18 +37,20 @@ export function impact(stress, size, excess, fall) {
 
 export class Bedrock {
   /**
-   * @param {import('./sediment.js').Sediment} sediment
+   * @param {import('./sediment.js').Sediment|World} base 土砂の計算か、基盤（world.js）。土砂の計算を渡すと、基盤をここで作る
    * @param {object} o
-   * @param {number|((x:number, y:number, z:number) => number)} o.strength 岩の引張強度（Pa）。場所と高さ（m）で変えられる
-   * @param {number} [o.haste] 岩が削れる速さの早回し。1にすると、土砂の早回しと同じ倍率になる
-   * @param {number} [o.toughness] 砂利の引張強度（Pa）。0 にすると砂利は欠けない
+   * @param {import('./strata.js').Strata|number|((x:number, y:number, z:number) => number)} [o.strata] 地層モデル。基盤を作るときだけ使う
+   * @param {number|((x:number, y:number, z:number) => number)} [o.strength] 前からの書き方。岩の引張強度（Pa）を場所と高さ（m）で決める
+   * @param {number} [o.haste] 岩が削れる速さの早回し（基盤を作るときだけ）。1にすると、土砂の早回しと同じ倍率になる
+   * @param {number} [o.toughness] 砂利の引張強度（Pa）。0 にすると砂利は欠けない。粒に toughness があれば、そちらを使う
    * @param {number[]} [o.debris] 欠けた岩と砂利が、どの粒になるかの割合。省くといちばん細かい粒
-   * @param {number} [o.most] 1回に岩を下げる深さの上限（m）。超えそうなときは早回しを自動で下げる
+   * @param {number} [o.most] 1回に岩を下げる深さの上限（m、基盤を作るときだけ）。超えそうなときは早回しを自動で下げる
    */
-  constructor(sediment, { strength, haste = 1, toughness = 10e6, debris, most = 0.02 }) {
-    Object.assign(this, { sediment, haste, toughness, most });
+  constructor(base, { strata, strength, haste = 1, toughness = 10e6, debris, most = 0.02 } = {}) {
+    const world = base instanceof World ? base : new World(base, { strata: strata ?? strength, haste, most });
+    const sediment = world.sediment;
+    Object.assign(this, { world, sediment, toughness });
     const { grains } = sediment, n = grains.length;
-    this.strength = typeof strength === 'function' ? strength : () => strength;
     if (!debris) {
       const fine = grains.reduce((a, G, k) => (G.size < grains[a].size ? k : a), 0);
       debris = grains.map((_, k) => (k === fine ? 1 : 0));
@@ -59,15 +62,25 @@ export class Bedrock {
     this.worn = grains.map(() => 0); // 欠けて減った砂利（m³）
     this.gained = grains.map(() => 0); // 砂利が欠けて生まれた粒（m³）
     this.removed = 0; // 削れた岩（m³）
-    this.time = 0; // 早回し後の、岩にとっての経過時間（秒）
-    this.slowed = 1; // 直近の回で、早回しを何分の1にしたか
     this.drop = new Float64Array(sediment.water.size);
     this.rate = new Float64Array(n);
     // 谷の壁の計算（walls.js）が使う。そのマスで跳ねている砂利が、壁 1 m² に1秒にぶつけるエネルギー（W/m²）と、跳ぶ高さ（m）
     this.side = new Float64Array(sediment.water.size);
     this.band = new Float64Array(sediment.water.size);
-    sediment.hooks.push((dt) => this.wear(dt));
+    world.add(this);
   }
+
+  // 岩の時計と早回しは基盤が持つ。前からの名前で読めるようにしておく
+  get time() { return this.world.time; }
+  get slowed() { return this.world.slowed; }
+  get haste() { return this.world.haste; }
+  set haste(v) { this.world.haste = v; }
+  get most() { return this.world.most; }
+  get strata() { return this.world.strata; }
+  /** 割れ目のない岩の引張強度（Pa）。場所はマスの番号 */
+  strength(x, y, z) { return this.world.strata.tensile(x, y, z); }
+
+  act(dt) { this.wear(dt); }
 
   /** マス i の岩が、堆積物に覆われている割合 */
   covered(i) {
@@ -91,7 +104,7 @@ export class Bedrock {
       for (let x = row.lo[y], i = w.at(x, y); x <= row.hi[y]; x++, i++) {
         const d = h[i];
         if (d <= DRY || pull[i] <= 0) continue;
-        const flow = Math.hypot(hu[i], hv[i]);
+        const flow = Math.hypot(s.qx[i], s.qy[i]); // 流れを代表する流量（sediment.js の qx, qy）
         // 砂利ごとに、流れている量と当たる勢いから「1秒に当たるエネルギー ÷ (chip の逆数)」を求める
         let hit = 0, moving = 0;
         for (let k = 0; k < n; k++) {
@@ -128,15 +141,13 @@ export class Bedrock {
         if (outlets.has(i)) continue; // 流れ出る縁の岩は、川の下流端の高さ（侵食基準面）として動かさない
         const bare = 1 - this.covered(i);
         if (bare <= 0) continue;
-        const v = hit * chip(this.strength(x, y, s.rock[i])) * bare * dt * this.haste * s.haste;
+        const v = hit * chip(this.strength(x, y, s.rock[i])) * bare * dt * this.world.haste * s.haste;
         this.drop[i] = v;
         if (v > deepest) deepest = v;
       }
     }
-    // 1回に下げる深さが大きすぎると、覆いの変化が追いつかない。そのときは早回しを下げる
-    const scale = deepest > this.most ? this.most / deepest : 1;
-    this.slowed = scale;
-    this.time += dt * this.haste * s.haste * scale;
+    // 重ねたほかの計算（滝つぼなど）が前の回に岩を下げた速さも含めて、この回の早回しを基盤が決める
+    const scale = this.world.pace(deepest, dt);
     this.cut.fill(0);
     if (deepest === 0) return;
     for (let y = 0; y < w.ny; y++) {
@@ -147,16 +158,14 @@ export class Bedrock {
         s.rock[i] -= v;
         this.removed += v * area;
         // 欠けた岩は、水の中の細かい粒になる。水の中の量は、早回し前の単位で持つ
-        for (let m = 0; m < n; m++) { load[m][i] += (v * fine[m]) / s.haste; this.made[m] += v * fine[m] * area; }
+        this.world.chips(i, v, fine, this);
         s.settle(i);
       }
     }
   }
 
-  /** 粒ごとの収支（m³）。sediment.ledger() に、岩から生まれた量と、欠けて移った量を足す */
-  ledger() {
-    return this.sediment.ledger().map((l, k) => ({ ...l, made: this.made[k], worn: this.worn[k], gained: this.gained[k] }));
-  }
+  /** 粒ごとの収支（m³）。基盤に登録したすべての計算の分を含む（world.js の ledger） */
+  ledger() { return this.world.ledger(); }
 
   /** (x, y) で岩が削れた深さ（m） */
   depth(x, y) { const i = this.sediment.water.at(x, y); return this.start[i] - this.sediment.rock[i]; }

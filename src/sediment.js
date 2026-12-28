@@ -28,6 +28,16 @@ export function fallSpeed(d, excess = QUARTZ) {
 }
 
 /** 坂で粒を引き止める力が、平らな所の何倍か。slope は流れの向きの下り勾配（上りは負）。安息角の手前で下限を置く */
+/**
+ * 流れの向きの川底の落差（正の向きへ下がる量）。上流側と下流側のうち緩い方。くぼみの底では、流れ出る先へ登る落差（負）
+ * up は負の向きの隣との落差、down は正の向きの隣との落差、flow はその軸の流量
+ */
+function climb(up, down, flow) {
+  // くぼみ: 負の向きの隣が高く（up > 0）、正の向きの隣も高い（down < 0）
+  if (up > 0 && down < 0) return flow > 0 ? down : flow < 0 ? up : 0;
+  return minmod(up, down);
+}
+
 export const grip = (slope, repose) => Math.max(0.1, 1 - slope / repose);
 
 /** 川底を転がる土砂の量（m²/s）。stress は摩擦速度の2乗（m²/s²）、hold は grip の値 */
@@ -93,6 +103,12 @@ export class Sediment {
     this.rolling = new Float64Array(water.size); // 横に寄る強さ
     this.pull = new Float64Array(water.size); // 川底を引きずる力（摩擦速度の2乗、m²/s²）
     this.wave = new Float64Array(water.size); // 川底の起伏が伝わる速さ（m/s、早回し後）
+    // 水深を平均した流れには表れない、川底を引きずる力の上乗せ（m²/s²）。滝つぼに突っ込む水が底の粒を巻き上げる分など（falls.js）
+    this.boost = new Float64Array(water.size);
+    // 流れを代表する流量（m²/s）。マスの流量が、両側の境目を通った流量のどちらよりも大きいときは、境目の大きい方に抑える。
+    // 深いくぼみでは、水の計算のマスの流量が、出入りする水と無関係に大きくなることがある（段差での圧力の扱いによる）
+    this.qx = new Float64Array(water.size);
+    this.qy = new Float64Array(water.size);
     this.before = new Float64Array(water.size); // 前に土砂を動かしたときの水深
     this.pending = this.held = this.rounds = 0;
     this.hooks = []; // 土砂を動かすたびに呼ぶ関数。引数はまとめて進めた水の時間（秒）
@@ -226,11 +242,16 @@ export class Sediment {
     const { h, hu, hv, z, row, fx, fy, stride: s } = w;
     const n = grains.length, target = new Float64Array(n), unit = new Float64Array(n), rough = g * w.manning ** 2, thick = 3 * w.viscosity;
     pull.fill(0);
+    const qx = this.qx, qy = this.qy;
+    qx.fill(0); qy.fill(0);
     for (let y = 0; y < w.ny; y++) {
       for (let i = w.at(row.lo[y], y), end = w.at(row.hi[y], y); i <= end; i++) {
         const d = h[i];
         if (d <= DRY) continue;
-        const q2 = hu[i] ** 2 + hv[i] ** 2;
+        const sideX = Math.max(Math.abs(fx[i - 1]), Math.abs(fx[i])) / dt, sideY = Math.max(Math.abs(fy[i - s]), Math.abs(fy[i])) / dt;
+        qx[i] = Math.sign(hu[i]) * Math.min(Math.abs(hu[i]), sideX);
+        qy[i] = Math.sign(hv[i]) * Math.min(Math.abs(hv[i]), sideY);
+        const q2 = qx[i] ** 2 + qy[i] ** 2;
         pull[i] = (thick * Math.sqrt(q2) + (rough * q2) / Math.cbrt(d)) / (d * d);
       }
     }
@@ -255,7 +276,8 @@ export class Sediment {
           stress = 0.5 * (own + (e * (h[i + 1] > DRY ? pull[i + 1] : own) + o * (h[i - 1] > DRY ? pull[i - 1] : own)
             + b * (h[i + s] > DRY ? pull[i + s] : own) + t * (h[i - s] > DRY ? pull[i - s] : own)) / out);
         }
-        const flow = Math.sqrt(hu[i] ** 2 + hv[i] ** 2);
+        stress += this.boost[i];
+        const flow = Math.sqrt(qx[i] ** 2 + qy[i] ** 2);
         let gain = 0; // 流速が1%増えると、運べる量が何%増えるか × 運べる量
         let sum = 0;
         target.fill(0);
@@ -273,9 +295,10 @@ export class Sediment {
           }
           const e1 = n > 1 ? Math.exp(0.1 * Math.LN2 * mean) : 1, e2 = e1 * e1, e8 = e2 * e2 * e2 * e2;
           // 流れの向きの川底の勾配。上流側と下流側の落差のうち緩い方を使う（段差の縁を、坂と見誤らないため）
-          const fallX = x > 0 && x < w.nx - 1 ? minmod(z[i - 1] - z[i], z[i] - z[i + 1]) : 0;
-          const fallY = y > 0 && y < w.ny - 1 ? minmod(z[i - s] - z[i], z[i] - z[i + s]) : 0;
-          const hold = grip((hu[i] * fallX + hv[i] * fallY) / flow / w.dx, repose);
+          // ただし、上流側も下流側も高いくぼみ（滝つぼなど）では、流れ出る先へ登る坂を使う。粒はその坂を登らないと出られない
+          const fallX = x > 0 && x < w.nx - 1 ? climb(z[i - 1] - z[i], z[i] - z[i + 1], hu[i]) : 0;
+          const fallY = y > 0 && y < w.ny - 1 ? climb(z[i - s] - z[i], z[i] - z[i + s], hv[i]) : 0;
+          const hold = grip((qx[i] * fallX + qy[i] * fallY) / flow / w.dx, repose);
           const blend = Math.max(0.1, 1 - 0.288 * spread), cover = Math.max(have, layer);
           for (let k = 0; k < n; k++) {
             const share = top[k][i] / cover, G = grains[k];

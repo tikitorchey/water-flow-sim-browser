@@ -1,11 +1,11 @@
-# main に入るたびに、ブラウザ版プロトを GitHub Pages に載せる。
+# develop に入るたびに、ブラウザ版プロトを GitHub Pages に載せる。
 # ビルドは要らないので、ページに必要なファイル（HTML・CSS・src/）だけを集めて公開する。
 # テストや実験用スクリプト（test/・tools/）は載せない。
 name: Pages
 
 on:
   push:
-    branches: [main]
+    branches: [develop]
   workflow_dispatch:
 
 permissions:
