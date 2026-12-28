@@ -3,6 +3,12 @@
 UE5 で作るゲーム本編に向けた、検証用のプロトタイプです。
 今あるのは最初の場面「水源を置くと、山が長い時間をかけて谷や崖になる」で、眺めて面白いかを確かめるためのものです。
 
+## 公開ページ
+
+main に入るたびに GitHub Pages へ自動で載ります（`.github/workflows/pages.yml`）。
+
+https://tikitorchey.github.io/water-flow-sim-browser/
+
 ## 動かす
 
 ビルドは不要です。Node.js があれば次で動きます（`file://` では開けません）。
