@@ -2,6 +2,7 @@
 
 import { Bedrock } from './bedrock.js';
 import { Sediment } from './sediment.js';
+import { Walls } from './walls.js';
 import { Water } from './water.js';
 
 /** 粒の種類。大きさは直径（m）。泥は、削れた岩と欠けた砂利の行き先にもなる */
@@ -40,16 +41,18 @@ export const surface = (x, y) => TOP - y * DX * SLOPE + Math.min(6, Math.abs(x -
  * @param {number} o.supply 送る砂利（m³/秒）。砂は同じ量、泥はその半分を送る
  * @param {number} [o.haste] 土砂の早回し
  * @param {number} [o.rockHaste] 岩だけにかける、さらなる早回し
+ * @param {object|null} [o.walls] 谷の壁の計算（walls.js）の設定。null なら壁は崩れない（0.0.2 と同じ）
  */
-export function createValley({ rock = 'layers', flow = 40, supply = 0.05, haste = 20, rockHaste = 2000, toughness } = {}) {
+export function createValley({ rock = 'layers', flow = 40, supply = 0.05, haste = 20, rockHaste = 2000, toughness, walls = {} } = {}) {
   const bed = Float64Array.from({ length: NX * NY }, (_, i) => surface(i % NX, (i / NX) | 0));
   const wall = { type: 'wall' };
   const water = new Water({ nx: NX, ny: NY, dx: DX, bed, manning: 0.035, edges: { north: wall, west: wall, east: wall, south: { type: 'open' } } });
   const sediment = new Sediment(water, { grains: GRAINS, rock: bed, haste });
   const bedrock = new Bedrock(sediment, { strength: ROCKS[rock].strength, haste: rockHaste, toughness });
+  const sides = walls ? new Walls(bedrock, walls) : null;
   const cells = [-1, 0, 1].map((k) => NX / 2 + k - 0.5 | 0);
   water.setSources(cells.map((x) => ({ x, y: 1, rate: flow / cells.length, radius: 0.5 })));
   const mix = [1, 1, 0.5];
   sediment.setFeed(cells.map((x) => ({ x, y: 1, rates: mix.map((m) => (m * supply) / cells.length) })));
-  return { water, sediment, bedrock, nx: NX, ny: NY, dx: DX };
+  return { water, sediment, bedrock, walls: sides, nx: NX, ny: NY, dx: DX };
 }
