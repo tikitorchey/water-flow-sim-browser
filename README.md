@@ -5,7 +5,7 @@ UE5 で作るゲーム本編に向けた、検証用のプロトタイプです�
 
 ## 公開ページ
 
-main に入るたびに GitHub Pages へ自動で載ります（`.github/workflows/pages.yml`）。
+develop に入るたびに GitHub Pages へ自動で載ります（main ではなく、開発中の develop を見せる）（`.github/workflows/pages.yml`）。
 
 https://tikitorchey.github.io/water-flow-sim-browser/
 
