@@ -110,6 +110,8 @@ export class Sediment {
     this.qx = new Float64Array(water.size);
     this.qy = new Float64Array(water.size);
     this.before = new Float64Array(water.size); // 前に土砂を動かしたときの水深
+    // 岩の上、堆積物の下にある、土砂の計算が動かさない物の厚さ（m）。大岩（boulders.js）が使う。null なら何もない
+    this.under = null;
     this.pending = this.held = this.rounds = 0;
     this.hooks = []; // 土砂を動かすたびに呼ぶ関数。引数はまとめて進めた水の時間（秒）
     this.taken = grains.map(() => 0); // 縁から出た量（m³、早回し後）
@@ -131,9 +133,9 @@ export class Sediment {
   drain() {
     const { top, deep, taken, rock } = this, { z, dx } = this.water;
     for (const [i, level] of this.outlets) {
-      const extra = z[i] - level, all = z[i] - rock[i];
-      if (extra <= 0) continue;
-      const share = extra / all;
+      const extra = z[i] - level, all = this.loose(i);
+      if (extra <= 0 || all <= 0) continue;
+      const share = Math.min(1, extra / all);
       for (let k = 0; k < top.length; k++) {
         taken[k] += (top[k][i] + deep[k][i]) * share * dx * dx;
         top[k][i] *= 1 - share; deep[k][i] *= 1 - share;
@@ -173,8 +175,11 @@ export class Sediment {
       const f = Math.min(1, (layer - a) / b);
       for (let k = 0; k < n; k++) { const v = deep[k][i] * f; deep[k][i] -= v; top[k][i] += v; }
     }
-    this.water.z[i] = this.rock[i] + (a + b) / this.solid;
+    this.water.z[i] = this.under ? this.rock[i] + this.under[i] + (a + b) / this.solid : this.rock[i] + (a + b) / this.solid;
   }
+
+  /** マス i の堆積物の厚さ（m）。大岩の厚さは含めない */
+  loose(i) { return this.under ? this.water.z[i] - this.rock[i] - this.under[i] : this.water.z[i] - this.rock[i]; }
 
   step(limit) {
     if (!this.outlets) this.fixOutlets();
@@ -375,14 +380,14 @@ export class Sediment {
       const y = back ? ny - 1 - a : a;
       for (let e = 1; e < nx - 1; e++) {
         const i = w.at(back ? nx - 1 - e : e, y);
-        if (z[i] - rock[i] < 1e-9) continue;
+        if (this.loose(i) < 1e-9) continue;
         let steep = repose, to = -1, far = 1;
         for (let d = 0; d < 8; d++) {
           const len = d < 4 ? dx : dx * Math.SQRT2, slope = (z[i] - z[i + near[d]]) / len;
           if (slope > steep) { steep = slope; to = i + near[d]; far = len; }
         }
         if (to < 0) continue;
-        const all = (z[i] - rock[i]) * solid, share = Math.min(1, (0.3 * (steep - repose) * far * solid) / all);
+        const all = this.loose(i) * solid, share = Math.min(1, (0.3 * (steep - repose) * far * solid) / all);
         for (let k = 0; k < top.length; k++) {
           const m = top[k][i] * share, q = deep[k][i] * share;
           top[k][i] -= m; deep[k][i] -= q; top[k][to] += m + q;
@@ -398,7 +403,7 @@ export class Sediment {
   /** (x, y) の堆積物の厚さと、表面の粒の割合 */
   sample(x, y) {
     const i = this.water.at(x, y), parts = this.top.map((t) => t[i]), sum = parts.reduce((a, b) => a + b, 0);
-    return { thickness: this.water.z[i] - this.rock[i], mix: parts.map((p) => (sum > 0 ? p / sum : 0)) };
+    return { thickness: this.loose(i), mix: parts.map((p) => (sum > 0 ? p / sum : 0)) };
   }
 
   /** 粒ごとの収支（m³）。{bed 川底, water 水中, out 流出, fed 供給} */

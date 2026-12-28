@@ -63,6 +63,9 @@ export class Bedrock {
     this.gained = grains.map(() => 0); // 砂利が欠けて生まれた粒（m³）
     this.removed = 0; // 削れた岩（m³）
     this.drop = new Float64Array(sediment.water.size);
+    // そのマスで跳ねている砂利が、川底 1 m² に1秒に当てる勢い。chip（rock.js）を掛けると、むき出しの岩が下がる速さ（m/秒、早回し前）。
+    // 大岩の計算（boulders.js）が、大岩の欠け方に使う
+    this.blow = new Float64Array(sediment.water.size);
     this.rate = new Float64Array(n);
     // 谷の壁の計算（walls.js）が使う。そのマスで跳ねている砂利が、壁 1 m² に1秒にぶつけるエネルギー（W/m²）と、跳ぶ高さ（m）
     this.side = new Float64Array(sediment.water.size);
@@ -82,12 +85,12 @@ export class Bedrock {
 
   act(dt) { this.wear(dt); }
 
-  /** マス i の岩が、堆積物に覆われている割合 */
+  /** マス i の岩が、堆積物と大岩（boulders.js）に覆われている割合 */
   covered(i) {
-    const s = this.sediment;
+    const s = this.sediment, big = this.world.boulders;
     let all = 0;
     for (let k = 0; k < s.top.length; k++) all += s.top[k][i] + s.deep[k][i];
-    return Math.min(1, all / s.layer);
+    return big ? Math.min(1, all / s.layer + big.cover[i]) : Math.min(1, all / s.layer);
   }
 
   wear(dt) {
@@ -98,6 +101,7 @@ export class Bedrock {
     const fine = this.debris;
     let deepest = 0;
     this.drop.fill(0);
+    this.blow.fill(0);
     this.side.fill(0);
     this.band.fill(0);
     for (let y = 0; y < w.ny; y++) {
@@ -127,6 +131,7 @@ export class Bedrock {
         }
         if (moving > 0) this.band[i] /= moving;
         if (hit === 0) continue;
+        this.blow[i] = hit;
         // 砂利は、岩に当たっても積もった砂利に当たっても、自分の強さに応じて欠ける（早回ししない）
         if (own > 0) {
           for (let k = 0; k < n; k++) {

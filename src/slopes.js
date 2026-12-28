@@ -119,7 +119,7 @@ export class Slopes {
   wet(i) { const s = this.bedrock.sediment; return s.water.h[i] > DRY || this.touched[i] === 1 || !!s.outlets?.has(i); }
 
   /** マス i の土（堆積物）の厚さ（m） */
-  soil(i) { const s = this.bedrock.sediment; return s.water.z[i] - s.rock[i]; }
+  soil(i) { return this.bedrock.sediment.loose(i); }
 
   /** マス i から土を solid（粒の体積 ÷ マスの面積）だけ取り、粒ごとの量を返す */
   take(i, solid) {
@@ -230,10 +230,12 @@ export class Slopes {
     if (this.notch[f] < overhang(tension, thick, weight)) return;
     // ひさしの幅 slab の柱がまるごと落ちる。えぐれの分はもう岩くずとして足元に置いたので、ひさしの分だけを落とす
     const slab = Math.min(this.notch[f], w.dx), fall = Math.min(H, (slab * thick) / w.dx);
-    const mix = this.mixOf(x, y, top - thick, top, (r) => r.rubble ?? this.rubble);
+    const mix = this.mixOf(x, y, top - thick, top, (r) => r.rubble ?? this.rubble), big = this.world.boulders;
     s.rock[i] -= fall + this.hollow[f];
     s.settle(i);
-    this.put(j, mix.map((c) => c * fall), true);
+    // 大岩の計算（boulders.js）があれば、落ちた岩は割れ目の大きさの大岩になる
+    if (big) big.receive([[j, 1]], fall, [0, 1, 2, 3].map((k) => St.rockAt(x, y, top - ((k + 0.5) / 4) * thick)), (spots, amounts) => this.put(j, amounts, true));
+    else this.put(j, mix.map((c) => c * fall), true);
     this.fallen += fall * w.dx * w.dx;
     this.falls++;
     this.notch[f] = 0; this.hollow[f] = 0;

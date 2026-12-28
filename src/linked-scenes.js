@@ -1,7 +1,9 @@
 // 水・土砂・岩をつないだ実験室の地形。どれも「岩の形と硬さ、水、送る土砂」だけを決め、できる形は指定しない。
 
 import { Bedrock } from './bedrock.js';
+import { Boulders } from './boulders.js';
 import { Falls } from './falls.js';
+import { Plucking } from './pluck.js';
 import { Sediment } from './sediment.js';
 import { Slopes } from './slopes.js';
 import { Strata } from './strata.js';
@@ -26,8 +28,16 @@ export const WEATHER = {
   soft: { weathering: 5e-3, regolith: [0.1, 0.3, 0.6] },
   hard: { weathering: 2e-4, regolith: [0.2, 0.6, 0.2] },
 };
-const softRock = (tensile, gsi) => ({ name: '軟らかい岩', tensile, gsi, ...WEATHER.soft });
-const hardRock = (tensile, gsi) => ({ name: '硬い岩', tensile, gsi, ...WEATHER.hard });
+/**
+ * 割れ目の間隔（joints: 塊の横の長さ、beds: 塊の高さ、m）と、割れ目の面の摩擦角（度）。仮の値。
+ * 泥岩は細かく割れ、層も薄い。砂岩の層の厚さは 0.1〜1 m、縦の割れ目の間隔は数十 cm〜数 m のことが多い
+ */
+export const JOINTS = {
+  soft: { joints: 0.3, beds: 0.15, friction: 30 },
+  hard: { joints: 1.5, beds: 0.6, friction: 35 },
+};
+const softRock = (tensile, gsi) => ({ name: '軟らかい岩', tensile, gsi, ...WEATHER.soft, ...JOINTS.soft });
+const hardRock = (tensile, gsi) => ({ name: '硬い岩', tensile, gsi, ...WEATHER.hard, ...JOINTS.hard });
 
 const NX = 40, NY = 140, DX = 8;
 const TOP = 60, SLOPE = 0.02; // 台地の上流端の高さ（m）と傾き
@@ -90,8 +100,10 @@ export const surface = (x, y) => TOP - y * DX * SLOPE + Math.min(6, Math.abs(x -
  * @param {object|null} [o.walls] 谷の壁の計算（walls.js）の設定。null なら壁は崩れない（0.0.2 と同じ）
  * @param {object|null} [o.falls] 滝と滝つぼの計算（falls.js）の設定。null なら水は宙に飛ばない（0.0.3 と同じ）
  * @param {object|null} [o.slopes] 斜面と雨の計算（slopes.js）の設定。null なら斜面は変わらない（0.0.6 と同じ）
+ * @param {object|null} [o.pluck] 塊がはがれる計算（pluck.js）の設定。null なら塊ははがれない（0.0.7 と同じ）
+ * @param {object|null} [o.boulders] 大岩の計算（boulders.js）の設定。null なら崩れた岩はすぐ砂利・砂・泥になる（0.0.7 と同じ）
  */
-export function createValley({ rock = 'layers', flow = 40, supply = 0.05, haste = 20, rockHaste = 2000, toughness, walls = {}, falls = {}, slopes = {} } = {}) {
+export function createValley({ rock = 'layers', flow = 40, supply = 0.05, haste = 20, rockHaste = 2000, toughness, walls = {}, falls = {}, slopes = {}, pluck = {}, boulders = {} } = {}) {
   const shape = ROCKS[rock].surface ?? surface;
   const bed = Float64Array.from({ length: NX * NY }, (_, i) => shape(i % NX, (i / NX) | 0));
   const wall = { type: 'wall' };
@@ -103,9 +115,11 @@ export function createValley({ rock = 'layers', flow = 40, supply = 0.05, haste 
   const drops = falls ? new Falls(bedrock, falls) : null;
   const sides = walls ? new Walls(bedrock, walls) : null;
   const hills = slopes ? new Slopes(bedrock, slopes) : null;
+  const peel = pluck ? new Plucking(bedrock, pluck) : null;
+  const big = boulders ? new Boulders(bedrock, boulders) : null;
   const cells = [-1, 0, 1].map((k) => NX / 2 + k - 0.5 | 0);
   water.setSources(cells.map((x) => ({ x, y: 1, rate: flow / cells.length, radius: 0.5 })));
   const mix = [1, 1, 0.5];
   sediment.setFeed(cells.map((x) => ({ x, y: 1, rates: mix.map((m) => (m * supply) / cells.length) })));
-  return { world: bedrock.world, water, sediment, bedrock, falls: drops, walls: sides, slopes: hills, nx: NX, ny: NY, dx: DX };
+  return { world: bedrock.world, water, sediment, bedrock, falls: drops, walls: sides, slopes: hills, pluck: peel, boulders: big, nx: NX, ny: NY, dx: DX };
 }

@@ -3,7 +3,7 @@
 //
 // 持っているもの
 //   岩の種類   : 割れ目のない岩の引張強度、割れ目の少なさ（GSI）、Hoek–Brown の岩の定数 mi、重さ、
-//                崩れたときにどの粒になるか、風化のしやすさ（DEFAULTS）
+//                崩れたときにどの粒になるか、風化のしやすさ、割れ目の間隔（塊の大きさ）と面の摩擦（DEFAULTS）
 //   地層の並び : 下から順に [岩の種類, 厚さ（m）]。いちばん下の層の下面の高さ base は、原点 (0, 0) での値
 //   層の傾き   : dip = [東向きの勾配, 南向きの勾配]（m/m）。層の境は、高さ base + 東西の距離 × dip[0] + 南北の距離 × dip[1] の面
 //                （y が大きいほど南＝谷の下流）。dip[1] が正なら、層は下流ほど高い（上流へ向かって沈む）
@@ -44,9 +44,12 @@ export const overhang = (tension, height, weight = 26) => Math.sqrt((tension * h
  *   rubble: 崩れた岩がなる粒の割合（場面の粒の並びの順）。null なら崩す計算の決まり（砂利5・砂3・泥2）
  *   weathering: 風化のしやすさ。むき出しの岩の面が1年に下がる速さ（m/年）。null なら引張強度から決める（slopes.js の weatheringOf）
  *   regolith: 風化した岩がなる粒の割合（場面の粒の並びの順）。null なら斜面の計算の決まり
+ *   joints: 割れ目（縦の節理）の間隔（m）。岩が割れてできる塊の、横の長さ
+ *   beds: 層理（横の割れ目）の間隔（m）。塊の高さ
+ *   friction: 割れ目の面の摩擦角（度）。塊が割れ目の面をすべるときの引っかかり
  * 岩の種類はただのオブジェクトなので、ほかの計算が要る性質は、あとから足せる
  */
-export const DEFAULTS = { gsi: 50, mi: 10, weight: 26, rubble: null, weathering: null, regolith: null };
+export const DEFAULTS = { gsi: 50, mi: 10, weight: 26, rubble: null, weathering: null, regolith: null, joints: 1, beds: 0.5, friction: 35 };
 
 export class Strata {
   /**
