@@ -1,7 +1,7 @@
 // linked-lab.html の計算役。谷を流す役と、答え合わせをする役を、別々の Worker として使う。
 
 import { LINKED_BENCHMARKS, wearPerKm } from './linked-benchmarks.js';
-import { createValley, ROCKS } from './linked-scenes.js';
+import { createValley } from './linked-scenes.js';
 
 let scene = null, ready = true, playing = true;
 
@@ -11,13 +11,13 @@ function frame() {
   const hard = new Uint8Array(size), mix = new Float32Array(size * 3);
   const F = scene.falls, lips = F ? new Float32Array(size) : null;
   let count = 0, highest = 0;
-  const strength = ROCKS[scene.rock].strength;
+  const strata = scene.world.strata;
   let deepest = 0;
   for (let y = 0; y < ny; y++) {
     for (let x = 0; x < nx; x++) {
       const i = w.at(x, y), k = y * nx + x, a = s.sample(x, y);
       depth[k] = w.h[i]; ground[k] = w.z[i]; thick[k] = a.thickness; cut[k] = r.start[i] - s.rock[i];
-      hard[k] = strength(x, y, s.rock[i]) > 4e6 ? 1 : 0;
+      hard[k] = strata.tensile(x, y, s.rock[i]) > 4e6 ? 1 : 0;
       if (cut[k] > deepest) deepest = cut[k];
       mix.set(a.mix, k * 3);
       if (F && F.drop[i] > 0) { lips[k] = F.drop[i]; if (F.drop[i] >= 1) { count++; highest = Math.max(highest, F.drop[i]); } }
@@ -30,7 +30,7 @@ function frame() {
   for (let y = 5; y < ny - 5; y++) for (let x = 0; x < nx; x++) if (cut[y * nx + x] > 1) wide++;
   self.postMessage({
     type: 'frame', nx, ny, dx: scene.dx, depth, thick, ground, cut, hard, mix, deepest,
-    flood: s.age, years: r.time / 3.156e7, slowed: r.slowed, removed: r.removed, ledger: (W ?? r).ledger(),
+    flood: s.age, years: r.time / 3.156e7, slowed: r.slowed, removed: r.removed, ledger: scene.world.ledger(),
     width: (wide * scene.dx) / (ny - 10),
     walls: W && { falls: W.falls, fallen: W.fallen, chipped: W.chipped, slips: W.slips.length, slid: W.slid },
     lips, drops: F && { count, highest, removed: F.removed, fallen: F.fallen, falls: F.falls },
@@ -42,7 +42,15 @@ self.onmessage = ({ data }) => {
     scene = { ...createValley({ ...data, walls: data.walls ? { gsi: data.gsi } : null, falls: data.falls ? {} : null }), rock: data.rock };
     const { water: w, nx, ny } = scene, start = new Float32Array(nx * ny);
     for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) start[y * nx + x] = scene.bedrock.start[w.at(x, y)];
-    self.postMessage({ type: 'start', start });
+    // 断面に描く硬い層の下面と上面（m）。硬い層がない地層では送らない
+    const St = scene.world.strata, hardLo = new Float32Array(nx * ny).fill(NaN), hardHi = new Float32Array(nx * ny).fill(NaN);
+    let any = false;
+    if (St.column) {
+      for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+        for (const [r, lo, hi] of St.column(x, y)) if (r.tensile > 4e6) { hardLo[y * nx + x] = Math.max(lo, -1e4); hardHi[y * nx + x] = Math.min(hi, 1e4); any = true; }
+      }
+    }
+    self.postMessage({ type: 'start', start, hard: any ? { lo: hardLo, hi: hardHi } : null });
     ready = true; frame();
   } else if (data.type === 'play') playing = data.playing;
   else if (data.type === 'drawn') ready = true;
