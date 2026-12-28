@@ -147,7 +147,7 @@ export class Walls {
     }
     if (hs.held.length === 0) return;
     for (let k = 0; k < size; k++) hs.table[k] = Math.min(hs.table[k], hs.z[k]);
-    hs.calm(0, 150);
+    hs.calm(this.world.recharge ?? 0, 150); // 斜面と雨の計算（slopes.js）があれば、雨のしみ込みで地下水面が上がる
     for (let round = 0; round < most; round++) {
       hs.safety.fill(9);
       const found = hs.search(this.tries, this.refine);

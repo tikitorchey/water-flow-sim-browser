@@ -1,6 +1,6 @@
 // 水・土砂・岩をつないだ計算の基盤。単位は SI。
 //
-// 水（water.js）と土砂（sediment.js）の上に、岩を変える計算（岩の削れ、滝、谷の壁、次の雨と風化）を「登録」して動かす。
+// 水（water.js）と土砂（sediment.js）の上に、岩を変える計算（岩の削れ、滝、谷の壁、斜面と雨）を「登録」して動かす。
 // 基盤が1か所で持つもの
 //   1. 地層モデル（strata.js）。岩の性質は、どの計算もここから引く
 //   2. 岩の時計。岩は土砂よりさらに haste 倍速く変える。1回に岩が下がりすぎるときは、早回しを自動で緩める（slowed）
@@ -63,14 +63,15 @@ export class World {
    * 崩れた岩と土 amounts（粒ごとの体積 ÷ マスの面積）を、spots [[マス, 重み]] の川底に積もらせる。
    * 岩は土砂より haste 倍速く変わるので、崩れも haste 倍の頻度で起きる。そのまま全部を川に入れると、
    * 川が受け取る土砂は実際の haste 倍になり、川底を埋めてしまう。そこで、土砂の時間に見合う 1/haste だけを積もらせ、
-   * 残りは、早回しで飛ばした時間の間に川が運び去ったとみなす（away）。by は収支を数える計算
+   * 残りは、早回しで飛ばした時間の間に川が運び去ったとみなす（away）。by は収支を数える計算。
+   * fresh が false なら、岩から今生まれた粒ではない（斜面の土など、すでに made に数えた粒）
    */
-  deliver(spots, amounts, by) {
+  deliver(spots, amounts, by, fresh = true) {
     const s = this.sediment, area = this.water.dx ** 2, keep = 1 / Math.max(1, this.haste * this.slowed);
     let total = 0;
     for (const [, weight] of spots) total += weight;
     for (let m = 0; m < amounts.length; m++) {
-      by.made[m] += amounts[m] * area;
+      if (fresh) by.made[m] += amounts[m] * area;
       const stay = total > 0 ? amounts[m] * keep : 0;
       by.away[m] += (amounts[m] - stay) * area;
       if (stay > 0) for (const [i, weight] of spots) s.deep[m][i] += (stay * weight) / total;
