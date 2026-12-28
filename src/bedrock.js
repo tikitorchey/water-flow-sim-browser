@@ -1,0 +1,148 @@
+// 岩盤が削れる計算。土砂の計算（sediment.js）の上に重ねて使う。単位は SI。
+//
+// 岩の実験室（rock.js）は砂利を1粒ずつ追うので、数 km の谷には重すぎる。そこで、その粒の計算と
+// 合うことを確かめた式を、土砂の計算と同じマスの上で使う。
+//
+// 書いてある法則
+//   1. 岩は、流れている砂利が当たったぶんだけ欠ける（道具の効果）。砂利が流れていなければ削れない。
+//   2. 川底に積もった堆積物は、その下の岩を守る（覆いの効果）。覆い具合は土砂の計算が決める。
+//   3. 欠けた岩は細かい粒になって水に入る。岩も土砂も、体積は増えも減りもしない。
+//   4. 砂利も、当たるたびに自分の強さに応じて欠け、細かい粒になる。
+// 「滝」「峡谷」「砂利が多すぎると削れない」という処理はない。
+//
+// 使っている式
+//   削れる速さ: Sklar & Dietrich (2004) の跳ねる砂利の式
+//     E = 0.08 R g ρs chip(σ) qs (τ*/τc − 1)^−0.52 (1 − (u*/wf)²)^1.5 × (覆われていない割合)
+//     chip(σ) は 1 J の衝突で欠ける体積（rock.js と同じ）。粒の計算（rock.js）はこの式と2割以内で合う
+//   覆われている割合: 堆積物の量 ÷ 流れがかき混ぜる層の量（1 まで）。
+//     土砂の計算では、川底から巻き上げられる量が「かき混ぜる層の埋まり具合」に比例するので、
+//     流れが運べる量 qt に対して qs だけ送られると、覆いは qs/qt に落ち着く（Sklar & Dietrich の (1 − qs/qt) と同じ）
+
+import { chip } from './rock.js';
+import { DRY, GRAVITY as g } from './water.js';
+
+/** Sklar & Dietrich (2004) が式を合わせたときの、粒が動き出すシールズ数 */
+const START = 0.03;
+const WATER = 1000;
+
+/** 砂利が岩に当たる勢いの、流れの強さによる補正。stress は摩擦速度の2乗（m²/s²）。浮いて流れる粒は0 */
+export function impact(stress, size, excess, fall) {
+  const stage = stress / (excess * g * size * START);
+  if (stage <= 1) return 0;
+  const lift = 1 - stress / (fall * fall);
+  return lift > 0 ? (stage - 1) ** -0.52 * lift * Math.sqrt(lift) : 0;
+}
+
+export class Bedrock {
+  /**
+   * @param {import('./sediment.js').Sediment} sediment
+   * @param {object} o
+   * @param {number|((x:number, y:number, z:number) => number)} o.strength 岩の引張強度（Pa）。場所と高さ（m）で変えられる
+   * @param {number} [o.haste] 岩が削れる速さの早回し。1にすると、土砂の早回しと同じ倍率になる
+   * @param {number} [o.toughness] 砂利の引張強度（Pa）。0 にすると砂利は欠けない
+   * @param {number[]} [o.debris] 欠けた岩と砂利が、どの粒になるかの割合。省くといちばん細かい粒
+   * @param {number} [o.most] 1回に岩を下げる深さの上限（m）。超えそうなときは早回しを自動で下げる
+   */
+  constructor(sediment, { strength, haste = 1, toughness = 10e6, debris, most = 0.02 }) {
+    Object.assign(this, { sediment, haste, toughness, most });
+    const { grains } = sediment, n = grains.length;
+    this.strength = typeof strength === 'function' ? strength : () => strength;
+    if (!debris) {
+      const fine = grains.reduce((a, G, k) => (G.size < grains[a].size ? k : a), 0);
+      debris = grains.map((_, k) => (k === fine ? 1 : 0));
+    }
+    this.debris = debris;
+    this.start = Float64Array.from(sediment.rock);
+    this.cut = new Float64Array(sediment.water.size); // このマスで岩が下がる速さ（m/秒、早回し後）。描画用
+    this.made = grains.map(() => 0); // 岩から生まれた粒（m³）
+    this.worn = grains.map(() => 0); // 欠けて減った砂利（m³）
+    this.gained = grains.map(() => 0); // 砂利が欠けて生まれた粒（m³）
+    this.removed = 0; // 削れた岩（m³）
+    this.time = 0; // 早回し後の、岩にとっての経過時間（秒）
+    this.slowed = 1; // 直近の回で、早回しを何分の1にしたか
+    this.drop = new Float64Array(sediment.water.size);
+    this.rate = new Float64Array(n);
+    sediment.hooks.push((dt) => this.wear(dt));
+  }
+
+  /** マス i の岩が、堆積物に覆われている割合 */
+  covered(i) {
+    const s = this.sediment;
+    let all = 0;
+    for (let k = 0; k < s.top.length; k++) all += s.top[k][i] + s.deep[k][i];
+    return Math.min(1, all / s.layer);
+  }
+
+  wear(dt) {
+    const s = this.sediment, w = s.water, { grains, load, pull } = s, n = grains.length;
+    const { h, hu, hv, row, dx } = w, area = dx * dx, outlets = s.outlets;
+    const factor = grains.map((G) => 0.08 * G.excess * g * (G.excess + 1) * WATER);
+    const own = this.toughness > 0 ? chip(this.toughness) : 0;
+    const fine = this.debris;
+    let deepest = 0;
+    this.drop.fill(0);
+    for (let y = 0; y < w.ny; y++) {
+      for (let x = row.lo[y], i = w.at(x, y); x <= row.hi[y]; x++, i++) {
+        const d = h[i];
+        if (d <= DRY || pull[i] <= 0) continue;
+        const flow = Math.hypot(hu[i], hv[i]);
+        // 砂利ごとに、流れている量と当たる勢いから「1秒に当たるエネルギー ÷ (chip の逆数)」を求める
+        let hit = 0;
+        for (let k = 0; k < n; k++) {
+          const G = grains[k], c = load[k][i];
+          this.rate[k] = 0;
+          if (c <= 0) continue;
+          const f = impact(pull[i], G.size, G.excess, G.fall);
+          if (f === 0) continue;
+          const strike = factor[k] * (c / d) * flow * f; // 1秒・1 m² あたり、chip に掛ける量
+          this.rate[k] = strike;
+          hit += strike;
+        }
+        if (hit === 0) continue;
+        // 砂利は、岩に当たっても積もった砂利に当たっても、自分の強さに応じて欠ける（早回ししない）
+        if (own > 0) {
+          for (let k = 0; k < n; k++) {
+            if (this.rate[k] === 0) continue;
+            const lost = Math.min(load[k][i], this.rate[k] * own * dt);
+            load[k][i] -= lost;
+            for (let m = 0; m < n; m++) load[m][i] += lost * fine[m];
+            this.worn[k] += lost * area * s.haste;
+            for (let m = 0; m < n; m++) this.gained[m] += lost * fine[m] * area * s.haste;
+          }
+        }
+        if (outlets.has(i)) continue; // 流れ出る縁の岩は、川の下流端の高さ（侵食基準面）として動かさない
+        const bare = 1 - this.covered(i);
+        if (bare <= 0) continue;
+        const v = hit * chip(this.strength(x, y, s.rock[i])) * bare * dt * this.haste * s.haste;
+        this.drop[i] = v;
+        if (v > deepest) deepest = v;
+      }
+    }
+    // 1回に下げる深さが大きすぎると、覆いの変化が追いつかない。そのときは早回しを下げる
+    const scale = deepest > this.most ? this.most / deepest : 1;
+    this.slowed = scale;
+    this.time += dt * this.haste * s.haste * scale;
+    this.cut.fill(0);
+    if (deepest === 0) return;
+    for (let y = 0; y < w.ny; y++) {
+      for (let x = row.lo[y], i = w.at(x, y); x <= row.hi[y]; x++, i++) {
+        const v = this.drop[i] * scale;
+        if (v === 0) continue;
+        this.cut[i] = v / dt;
+        s.rock[i] -= v;
+        this.removed += v * area;
+        // 欠けた岩は、水の中の細かい粒になる。水の中の量は、早回し前の単位で持つ
+        for (let m = 0; m < n; m++) { load[m][i] += (v * fine[m]) / s.haste; this.made[m] += v * fine[m] * area; }
+        s.settle(i);
+      }
+    }
+  }
+
+  /** 粒ごとの収支（m³）。sediment.ledger() に、岩から生まれた量と、欠けて移った量を足す */
+  ledger() {
+    return this.sediment.ledger().map((l, k) => ({ ...l, made: this.made[k], worn: this.worn[k], gained: this.gained[k] }));
+  }
+
+  /** (x, y) で岩が削れた深さ（m） */
+  depth(x, y) { const i = this.sediment.water.at(x, y); return this.start[i] - this.sediment.rock[i]; }
+}
