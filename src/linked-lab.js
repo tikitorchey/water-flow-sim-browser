@@ -10,7 +10,7 @@ const COLORS = [[224, 123, 57], [239, 210, 122], [154, 134, 216]]; // 砂利・�
 const SOFT = [125, 114, 99], HARD = [160, 80, 58], WATER = [70, 165, 190];
 /** 実験の石の削れやすさ（Attal & Lavé, 2006 の表1、1 kmあたりの重さの減り）と、一般的な引張強度の目安 */
 const STONES = { 1: '片岩・軟らかい砂岩 1.7〜31%', 2: '片岩・軟らかい砂岩 1.7〜31%', 5: '石灰岩 0.5〜2.6%、片麻岩 0.4〜1.4%', 10: '花崗岩 0.4%', 20: '珪岩 0.15%' };
-const state = { rock: 'layers', supply: 0.05, haste: 1000, walls: true, gsi: 50, mode: 'surface', playing: true, section: 50 };
+const state = { rock: 'layers', supply: 0.05, haste: 1000, walls: true, falls: true, gsi: 50, mode: 'surface', playing: true, section: 50 };
 let latest = null, start = null;
 
 function choose(box, options, key, change) {
@@ -33,7 +33,7 @@ function play(on) {
 }
 const restart = () => {
   start = null;
-  valley.postMessage({ type: 'start', rock: state.rock, supply: state.supply, rockHaste: state.haste, walls: state.walls, gsi: state.gsi });
+  valley.postMessage({ type: 'start', rock: state.rock, supply: state.supply, rockHaste: state.haste, walls: state.walls, falls: state.falls, gsi: state.gsi });
   $('note').textContent = ROCKS[state.rock].note + '。';
   play(true);
 };
@@ -41,6 +41,7 @@ choose('rocks', Object.entries(ROCKS).map(([id, r]) => [id, r.name]), 'rock', re
 choose('supplies', [[0.01, '少ない 0.01 m³'], [0.05, '中くらい 0.05 m³'], [0.15, '多い 0.15 m³']], 'supply', restart);
 choose('hastes', [[300, '300倍'], [1000, '1000倍'], [3000, '3000倍（粗い）']], 'haste', restart);
 choose('walls', [[true, '崩れる'], [false, '崩れない（0.0.2）']], 'walls', restart);
+choose('drops', [[true, '水が宙に飛ぶ'], [false, '飛ばない（0.0.3）']], 'falls', restart);
 choose('joints', [[75, '少ない'], [50, 'ふつう'], [25, '多い']], 'gsi', restart);
 choose('modes', [['surface', '地表'], ['cut', '削れた深さ']], 'mode', () => { legend(); draw(); });
 $('play').onclick = () => play(!state.playing);
@@ -95,6 +96,15 @@ function draw() {
   const sx = ((state.section + 0.5) / ny) * map.width;
   big.strokeStyle = 'rgba(255,255,255,0.85)'; big.setLineDash([6, 5]); big.lineWidth = 2;
   big.beginPath(); big.moveTo(sx, 0); big.lineTo(sx, map.height); big.stroke(); big.setLineDash([]);
+  // 水が縁から宙に飛ぶ所（落差1 m以上）。縁の下流側に線を引く
+  if (latest.lips) {
+    const cw = map.width / ny, ch = map.height / nx;
+    big.strokeStyle = 'rgba(255,255,255,0.95)'; big.lineWidth = 3;
+    for (let x = 0; x < nx; x++) for (let y = 0; y < ny; y++) {
+      if (latest.lips[y * nx + x] < 1) continue;
+      big.beginPath(); big.moveTo((y + 1) * cw, x * ch + 1); big.lineTo((y + 1) * cw, (x + 1) * ch - 1); big.stroke();
+    }
+  }
   profile();
   section();
 }
@@ -155,7 +165,9 @@ valley.onmessage = ({ data }) => {
   requestAnimationFrame(() => { draw(); valley.postMessage({ type: 'drawn' }); });
   $('years').textContent = `${data.years.toFixed(1)}年`;
   $('deepest').textContent = `${data.deepest.toFixed(1)} m`;
-  $('removed').textContent = `${amount(data.removed + (data.walls ? data.walls.chipped + data.walls.fallen + data.walls.slid : 0))} m³`;
+  $('removed').textContent = `${amount(data.removed + (data.walls ? data.walls.chipped + data.walls.fallen + data.walls.slid : 0) + (data.drops ? data.drops.removed + data.drops.fallen : 0))} m³`;
+  $('dropCount').textContent = data.drops ? (data.drops.count ? `${data.drops.count}か所、いちばん高い落差 ${data.drops.highest.toFixed(1)} m` : 'なし') : '–';
+  $('plunge').textContent = data.drops ? `底 ${amount(data.drops.removed)} m³、裏の崩れ ${amount(data.drops.falls)}回 ${amount(data.drops.fallen)} m³` : '–';
   $('width').textContent = `${data.width.toFixed(0)} m`;
   $('falls').textContent = data.walls ? `${amount(data.walls.falls)}回、${amount(data.walls.fallen)} m³` : '–';
   $('slips').textContent = data.walls ? (data.walls.slips ? `${data.walls.slips}回、${amount(data.walls.slid)} m³` : 'なし') : '–';

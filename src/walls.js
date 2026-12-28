@@ -94,7 +94,7 @@ export class Walls {
         for (let x = row.lo[y], i = w.at(x, y); x <= row.hi[y]; x++, i++) {
           const power = B.side[i];
           if (power === 0 || h[i] <= DRY || s.outlets.has(i)) continue;
-          const q2 = hu[i] * hu[i] + hv[i] * hv[i];
+          const qx = s.qx[i], qy = s.qy[i], q2 = qx * qx + qy * qy;
           if (q2 === 0) continue;
           const band = Math.min(B.band[i], h[i]);
           for (let d = 0; d < 4; d++) {
@@ -104,7 +104,7 @@ export class Walls {
             const exposed = Math.min(s.rock[j] - z[i], band);
             if (exposed <= 0) continue;
             // 壁に沿って流れる成分だけが、壁をこする。正面から当たる段差（滝の壁など）はここでは扱わない
-            const along = d < 2 ? (hv[i] * hv[i]) / q2 : (hu[i] * hu[i]) / q2;
+            const along = d < 2 ? (qy * qy) / q2 : (qx * qx) / q2;
             if (along === 0) continue;
             // えぐれは、その高さの帯にしかできない。川底が帯の高さより下がったり上がったりしたら、新しい帯でえぐり直す
             if (this.by[j] >= 0 && Math.abs(z[i] - this.foot[j]) > band) {
