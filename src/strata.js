@@ -1,5 +1,5 @@
 // 地層モデル。岩の種類ごとの性質と、地層の並び・傾きをまとめて持つ。
-// 岩を削る・崩す・欠く計算（bedrock.js、walls.js、falls.js、次の雨と風化）は、どれもここから岩の性質を引く。
+// 岩を削る・崩す・欠く計算（bedrock.js、walls.js、falls.js、slopes.js）は、どれもここから岩の性質を引く。
 //
 // 持っているもの
 //   岩の種類   : 割れ目のない岩の引張強度、割れ目の少なさ（GSI）、Hoek–Brown の岩の定数 mi、重さ、
@@ -42,10 +42,11 @@ export const overhang = (tension, height, weight = 26) => Math.sqrt((tension * h
  *   mi: Hoek–Brown の岩の種類の定数（Hoek, 2007 の表では泥岩 4±2、砂岩 17±4、花崗岩 32±3）
  *   weight: 重さ（kN/m³）
  *   rubble: 崩れた岩がなる粒の割合（場面の粒の並びの順）。null なら崩す計算の決まり（砂利5・砂3・泥2）
- *   weathering: 風化のしやすさ。null は未設定。次の雨と風化の計算が読む
+ *   weathering: 風化のしやすさ。むき出しの岩の面が1年に下がる速さ（m/年）。null なら引張強度から決める（slopes.js の weatheringOf）
+ *   regolith: 風化した岩がなる粒の割合（場面の粒の並びの順）。null なら斜面の計算の決まり
  * 岩の種類はただのオブジェクトなので、ほかの計算が要る性質は、あとから足せる
  */
-export const DEFAULTS = { gsi: 50, mi: 10, weight: 26, rubble: null, weathering: null };
+export const DEFAULTS = { gsi: 50, mi: 10, weight: 26, rubble: null, weathering: null, regolith: null };
 
 export class Strata {
   /**

@@ -33,13 +33,14 @@ function frame() {
     flood: s.age, years: r.time / 3.156e7, slowed: r.slowed, removed: r.removed, ledger: scene.world.ledger(),
     width: (wide * scene.dx) / (ny - 10),
     walls: W && { falls: W.falls, fallen: W.fallen, chipped: W.chipped, slips: W.slips.length, slid: W.slid },
+    hills: scene.slopes && { weathered: scene.slopes.weathered, faced: scene.slopes.faced, fallen: scene.slopes.fallen, falls: scene.slopes.falls, toRiver: scene.slopes.crept + scene.slopes.washed },
     lips, drops: F && { count, highest, removed: F.removed, fallen: F.fallen, falls: F.falls },
   }, [depth.buffer, thick.buffer, ground.buffer, cut.buffer, hard.buffer, mix.buffer, ...(lips ? [lips.buffer] : [])]);
 }
 
 self.onmessage = ({ data }) => {
   if (data.type === 'start') {
-    scene = { ...createValley({ ...data, walls: data.walls ? { gsi: data.gsi } : null, falls: data.falls ? {} : null }), rock: data.rock };
+    scene = { ...createValley({ ...data, walls: data.walls ? { gsi: data.gsi } : null, falls: data.falls ? {} : null, slopes: data.slopes === false ? null : {} }), rock: data.rock };
     const { water: w, nx, ny } = scene, start = new Float32Array(nx * ny);
     for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) start[y * nx + x] = scene.bedrock.start[w.at(x, y)];
     // 断面に描く硬い層の下面と上面（m）。硬い層がない地層では送らない
