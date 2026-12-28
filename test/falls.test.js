@@ -47,9 +47,9 @@ test('硬い層の下流端に、1マスで落ちる垂直な滝と滝つぼが�
   for (const list of [v.sediment.top, v.sediment.deep, v.sediment.load]) for (const a of list) assert.ok(a.every((x) => x >= -1e-12 && Number.isFinite(x)));
 });
 
-test('滝つぼの深さには上限があり、砂利が少ないほど深い。削れた岩の体積は保たれる（壁は崩さない）', () => {
+test('滝つぼの深さには上限があり、砂利が少ないほど深い。削れた岩の体積は保たれる（壁と斜面は変えない）', () => {
   const pool = (supply) => {
-    const v = createValley({ rock: 'layers', supply, rockHaste: 3000, walls: null });
+    const v = createValley({ rock: 'layers', supply, rockHaste: 3000, walls: null, slopes: null });
     while (v.bedrock.time < 20 * YEAR) v.sediment.step();
     const { water: w, sediment: s, bedrock: B, falls: F } = v;
     // 岩の体積: 減った分 = 岩の削れ + 滝つぼの底の削れ + 落ちた板 − まだ高さに表していない分

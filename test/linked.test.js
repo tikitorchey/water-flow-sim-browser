@@ -20,8 +20,8 @@ function cuts({ water: w, sediment: s, bedrock: r, nx, ny }) {
   });
 }
 
-test('谷で、岩と粒の総量が保たれ、値が壊れない（壁は崩さない）', () => {
-  const v = createValley({ rockHaste: 3000, walls: null, falls: null });
+test('谷で、岩と粒の総量が保たれ、値が壊れない（壁と斜面は変えない）', () => {
+  const v = createValley({ rockHaste: 3000, walls: null, falls: null, slopes: null });
   while (v.bedrock.time < 3 * YEAR) v.sediment.step();
   assert.ok(v.bedrock.removed > 0);
   for (const l of v.bedrock.ledger()) {
@@ -33,8 +33,8 @@ test('谷で、岩と粒の総量が保たれ、値が壊れない（壁は崩�
   for (const list of [v.sediment.top, v.sediment.deep, v.sediment.load]) for (const a of list) assert.ok(a.every((x) => x >= -1e-12 && Number.isFinite(x)));
 });
 
-test('砂利を送らなければ、岩は削れない', () => {
-  const v = createValley({ supply: 0, rockHaste: 3000 });
+test('砂利を送らなければ、岩は削れない（斜面は変えない。風化した岩の砂利が川に入ると、それが岩を削る）', () => {
+  const v = createValley({ supply: 0, rockHaste: 3000, slopes: null });
   while (v.sediment.age < 2e4) v.sediment.step();
   assert.equal(v.bedrock.removed, 0);
 });

@@ -3,6 +3,7 @@
 import { Bedrock } from './bedrock.js';
 import { Falls } from './falls.js';
 import { Sediment } from './sediment.js';
+import { Slopes } from './slopes.js';
 import { Strata } from './strata.js';
 import { Walls } from './walls.js';
 import { Water } from './water.js';
@@ -16,6 +17,17 @@ export const GRAINS = [
 
 /** 岩の引張強度（Pa）。泥岩ほどの軟らかい岩と、砂岩ほどの硬い岩 */
 export const SOFT = 2e6, HARD = 8e6;
+
+/**
+ * 風化のしやすさ（むき出しの岩の面が1年に下がる速さ、m/年）と、風化した岩がなる粒の割合（砂利・砂・泥）。
+ * 硬い岩の崖は 0.02〜1.2 mm/年、平均 0.28 mm/年（Moore et al., 2009、40か所）。泥岩や頁岩は数 mm〜1 cm/年
+ */
+export const WEATHER = {
+  soft: { weathering: 5e-3, regolith: [0.1, 0.3, 0.6] },
+  hard: { weathering: 2e-4, regolith: [0.2, 0.6, 0.2] },
+};
+const softRock = (tensile, gsi) => ({ name: '軟らかい岩', tensile, gsi, ...WEATHER.soft });
+const hardRock = (tensile, gsi) => ({ name: '硬い岩', tensile, gsi, ...WEATHER.hard });
 
 const NX = 40, NY = 140, DX = 8;
 const TOP = 60, SLOPE = 0.02; // 台地の上流端の高さ（m）と傾き
@@ -32,7 +44,7 @@ export const PIVOT = 81;
 export function sandwich(dip = 0, gsi = 50, hard = HARD, soft = SOFT) {
   const lift = -PIVOT * DX * dip;
   return new Strata({
-    rocks: { soft: { name: '軟らかい岩', tensile: soft, gsi }, hard: { name: '硬い岩', tensile: hard, gsi } },
+    rocks: { soft: softRock(soft, gsi), hard: hardRock(hard, gsi) },
     layers: [['soft', LAYER[0] + lift + 1000], ['hard', LAYER[1] - LAYER[0]], ['soft', 1]],
     base: -1000, dip: [0, dip], dx: DX,
   });
@@ -44,7 +56,7 @@ export const CAP = 8, SCARP = { drop: 16, from: 108, rows: 4 };
 /** 台地の面と平行に、硬い層が上を覆う地層。その下は軟らかい岩 */
 export function capped(gsi = 50, hard = HARD, soft = SOFT) {
   return new Strata({
-    rocks: { soft: { name: '軟らかい岩', tensile: soft, gsi }, hard: { name: '硬い岩', tensile: hard, gsi } },
+    rocks: { soft: softRock(soft, gsi), hard: hardRock(hard, gsi) },
     layers: [['soft', 1000 + TOP - CAP], ['hard', CAP + 8]], base: -1000, dip: [0, -SLOPE], dx: DX,
   });
 }
@@ -56,7 +68,7 @@ export const ROCKS = {
   layers: { name: '硬い層をはさむ', note: `高さ${LAYER[0]}〜${LAYER[1]} mに硬い層`, strata: (gsi) => sandwich(0, gsi) },
   tilted: { name: '傾いた硬い層', note: `硬い層が下流へ1%上がる（上流へ沈む）。谷の中ほどで高さ${LAYER[0]}〜${LAYER[1]} m`, strata: (gsi) => sandwich(0.01, gsi) },
   caprock: { name: '硬い層が台地を覆う', note: `台地の上を厚さ${CAP} mの硬い層が覆い、下流端の高さ${SCARP.drop} mの崖で下の軟らかい岩が出ている`, strata: (gsi) => capped(gsi), surface: scarp },
-  even: { name: '均質', note: '全体が軟らかい岩', strata: (gsi) => Strata.uniform({ name: '軟らかい岩', tensile: SOFT, gsi }) },
+  even: { name: '均質', note: '全体が軟らかい岩', strata: (gsi) => Strata.uniform(softRock(SOFT, gsi)) },
 };
 
 /** 地面のわずかな凹凸（m）。左右対称の流れに固まるのを防ぐ */
@@ -77,8 +89,9 @@ export const surface = (x, y) => TOP - y * DX * SLOPE + Math.min(6, Math.abs(x -
  * @param {number} [o.rockHaste] 岩だけにかける、さらなる早回し
  * @param {object|null} [o.walls] 谷の壁の計算（walls.js）の設定。null なら壁は崩れない（0.0.2 と同じ）
  * @param {object|null} [o.falls] 滝と滝つぼの計算（falls.js）の設定。null なら水は宙に飛ばない（0.0.3 と同じ）
+ * @param {object|null} [o.slopes] 斜面と雨の計算（slopes.js）の設定。null なら斜面は変わらない（0.0.6 と同じ）
  */
-export function createValley({ rock = 'layers', flow = 40, supply = 0.05, haste = 20, rockHaste = 2000, toughness, walls = {}, falls = {} } = {}) {
+export function createValley({ rock = 'layers', flow = 40, supply = 0.05, haste = 20, rockHaste = 2000, toughness, walls = {}, falls = {}, slopes = {} } = {}) {
   const shape = ROCKS[rock].surface ?? surface;
   const bed = Float64Array.from({ length: NX * NY }, (_, i) => shape(i % NX, (i / NX) | 0));
   const wall = { type: 'wall' };
@@ -89,9 +102,10 @@ export function createValley({ rock = 'layers', flow = 40, supply = 0.05, haste 
   const bedrock = new Bedrock(sediment, { strata, haste: rockHaste, toughness });
   const drops = falls ? new Falls(bedrock, falls) : null;
   const sides = walls ? new Walls(bedrock, walls) : null;
+  const hills = slopes ? new Slopes(bedrock, slopes) : null;
   const cells = [-1, 0, 1].map((k) => NX / 2 + k - 0.5 | 0);
   water.setSources(cells.map((x) => ({ x, y: 1, rate: flow / cells.length, radius: 0.5 })));
   const mix = [1, 1, 0.5];
   sediment.setFeed(cells.map((x) => ({ x, y: 1, rates: mix.map((m) => (m * supply) / cells.length) })));
-  return { world: bedrock.world, water, sediment, bedrock, falls: drops, walls: sides, nx: NX, ny: NY, dx: DX };
+  return { world: bedrock.world, water, sediment, bedrock, falls: drops, walls: sides, slopes: hills, nx: NX, ny: NY, dx: DX };
 }

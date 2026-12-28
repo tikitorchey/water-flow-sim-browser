@@ -10,7 +10,7 @@ const COLORS = [[224, 123, 57], [239, 210, 122], [154, 134, 216]]; // 砂利・�
 const SOFT = [125, 114, 99], HARD = [160, 80, 58], WATER = [70, 165, 190];
 /** 実験の石の削れやすさ（Attal & Lavé, 2006 の表1、1 kmあたりの重さの減り）と、一般的な引張強度の目安 */
 const STONES = { 1: '片岩・軟らかい砂岩 1.7〜31%', 2: '片岩・軟らかい砂岩 1.7〜31%', 5: '石灰岩 0.5〜2.6%、片麻岩 0.4〜1.4%', 10: '花崗岩 0.4%', 20: '珪岩 0.15%' };
-const state = { rock: 'layers', supply: 0.05, haste: 1000, walls: true, falls: true, gsi: 50, mode: 'surface', playing: true, section: 50 };
+const state = { rock: 'layers', supply: 0.05, haste: 1000, walls: true, falls: true, slopes: true, gsi: 50, mode: 'surface', playing: true, section: 50 };
 let latest = null, start = null, hard = null;
 
 function choose(box, options, key, change) {
@@ -33,7 +33,7 @@ function play(on) {
 }
 const restart = () => {
   start = null; hard = null;
-  valley.postMessage({ type: 'start', rock: state.rock, supply: state.supply, rockHaste: state.haste, walls: state.walls, falls: state.falls, gsi: state.gsi });
+  valley.postMessage({ type: 'start', rock: state.rock, supply: state.supply, rockHaste: state.haste, walls: state.walls, falls: state.falls, slopes: state.slopes, gsi: state.gsi });
   $('note').textContent = ROCKS[state.rock].note + '。';
   play(true);
 };
@@ -42,6 +42,7 @@ choose('supplies', [[0.01, '少ない 0.01 m³'], [0.05, '中くらい 0.05 m³'
 choose('hastes', [[300, '300倍'], [1000, '1000倍'], [3000, '3000倍（粗い）']], 'haste', restart);
 choose('walls', [[true, '崩れる'], [false, '崩れない（0.0.2）']], 'walls', restart);
 choose('drops', [[true, '水が宙に飛ぶ'], [false, '飛ばない（0.0.3）']], 'falls', restart);
+choose('hills', [[true, '風化し、雨が流す'], [false, '変わらない（0.0.6）']], 'slopes', restart);
 choose('joints', [[75, '少ない'], [50, 'ふつう'], [25, '多い']], 'gsi', restart);
 choose('modes', [['surface', '地表'], ['cut', '削れた深さ']], 'mode', () => { legend(); draw(); });
 $('play').onclick = () => play(!state.playing);
@@ -178,7 +179,8 @@ valley.onmessage = ({ data }) => {
   requestAnimationFrame(() => { draw(); valley.postMessage({ type: 'drawn' }); });
   $('years').textContent = `${data.years.toFixed(1)}年`;
   $('deepest').textContent = `${data.deepest.toFixed(1)} m`;
-  $('removed').textContent = `${amount(data.removed + (data.walls ? data.walls.chipped + data.walls.fallen + data.walls.slid : 0) + (data.drops ? data.drops.removed + data.drops.fallen : 0))} m³`;
+  $('removed').textContent = `${amount(data.removed + (data.walls ? data.walls.chipped + data.walls.fallen + data.walls.slid : 0) + (data.drops ? data.drops.removed + data.drops.fallen : 0) + (data.hills ? data.hills.weathered + data.hills.faced + data.hills.fallen : 0))} m³`;
+  $('hillside').textContent = data.hills ? `土になった岩 ${amount(data.hills.weathered)} m³、崖の面 ${amount(data.hills.faced)} m³、ひさし ${amount(data.hills.falls)}回、川へ ${amount(data.hills.toRiver)} m³` : '–';
   $('dropCount').textContent = data.drops ? (data.drops.count ? `${data.drops.count}か所、いちばん高い落差 ${data.drops.highest.toFixed(1)} m` : 'なし') : '–';
   $('plunge').textContent = data.drops ? `底 ${amount(data.drops.removed)} m³、裏の崩れ ${amount(data.drops.falls)}回 ${amount(data.drops.fallen)} m³` : '–';
   $('width').textContent = `${data.width.toFixed(0)} m`;
