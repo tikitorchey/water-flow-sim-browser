@@ -101,7 +101,7 @@ test('平らな川底の塊ははがれない。段の縁の塊ははがれて�
   const lip = w.at(3, 4), flat = w.at(1, 4), below = w.at(4, 4), z0 = s.rock[lip];
   P.act(1);
   assert.equal(s.rock[flat], 12, '平らな所ははがれない');
-  assert.ok(s.rock[lip] < z0, '段の縁ははがれる');
+  assert.ok(P.taken[lip] > 0 && s.rock[lip] === z0, '段の縁ははがれる。上の層がマスの端から端まではがれるまでは、岩の高さは変えない');
   assert.ok(O.at(below).volume > 0, 'はがれた塊は下のマスに大岩として積もる');
   assert.ok(Math.abs(O.entered / P.removed - 1) < 1e-12, 'はがれた岩はすべて大岩になる');
   assert.ok(w.z[below] > 10, '大岩の分、下のマスの川底が高くなる');
@@ -112,6 +112,9 @@ test('平らな川底の塊ははがれない。段の縁の塊ははがれて�
   assert.equal(P.rows, rows, '下に積もった大岩に支えられると、はがれは止まる');
   assert.ok(s.rock[w.at(2, 4)] < 12, '縁が下がると、その上流のマスに下流側のむき出しの面ができ、段は上流へ移る');
   assert.ok(Math.abs(O.entered / P.removed - 1) < 1e-12);
+  let lost = 0;
+  for (let y = 0; y < v.ny; y++) for (let x = 0; x < v.nx; x++) lost += (v.B.start[w.at(x, y)] - s.rock[w.at(x, y)]) * v.dx ** 2;
+  assert.ok(Math.abs((lost + P.owed()) / P.removed - 1) < 1e-9, '岩の減り + まだ高さに表していない分 = はがれた岩');
 });
 
 test('大岩は、流れの引きずる力が十分なときだけ転がる。欠けた分も含めて、体積は保たれる', () => {

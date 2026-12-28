@@ -9,6 +9,7 @@ function frame() {
   const { water: w, sediment: s, bedrock: r, nx, ny } = scene, size = nx * ny;
   const depth = new Float32Array(size), thick = new Float32Array(size), ground = new Float32Array(size), cut = new Float32Array(size);
   const hard = new Uint8Array(size), mix = new Float32Array(size * 3);
+  const O = scene.boulders, rocks = O ? new Float32Array(size) : null, cover = O ? new Float32Array(size) : null, sizes = O ? new Float32Array(size) : null;
   const F = scene.falls, lips = F ? new Float32Array(size) : null;
   let count = 0, highest = 0;
   const strata = scene.world.strata;
@@ -20,6 +21,7 @@ function frame() {
       hard[k] = strata.tensile(x, y, s.rock[i]) > 4e6 ? 1 : 0;
       if (cut[k] > deepest) deepest = cut[k];
       mix.set(a.mix, k * 3);
+      if (O && O.cover[i] > 0) { rocks[k] = O.thick[i]; cover[k] = O.cover[i]; sizes[k] = O.at(i).biggest; }
       if (F && F.drop[i] > 0) { lips[k] = F.drop[i]; if (F.drop[i] >= 1) { count++; highest = Math.max(highest, F.drop[i]); } }
     }
   }
@@ -35,12 +37,15 @@ function frame() {
     walls: W && { falls: W.falls, fallen: W.fallen, chipped: W.chipped, slips: W.slips.length, slid: W.slid },
     hills: scene.slopes && { weathered: scene.slopes.weathered, faced: scene.slopes.faced, fallen: scene.slopes.fallen, falls: scene.slopes.falls, toRiver: scene.slopes.crept + scene.slopes.washed },
     lips, drops: F && { count, highest, removed: F.removed, fallen: F.fallen, falls: F.falls },
-  }, [depth.buffer, thick.buffer, ground.buffer, cut.buffer, hard.buffer, mix.buffer, ...(lips ? [lips.buffer] : [])]);
+    rocks, cover, sizes,
+    blocks: scene.pluck && { rows: scene.pluck.rows, removed: scene.pluck.removed },
+    boulders: O && { stock: O.stock(), entered: O.entered, exited: O.exited, worn: O.worn, biggest: O.biggest, sizes: O.stock(true) },
+  }, [depth.buffer, thick.buffer, ground.buffer, cut.buffer, hard.buffer, mix.buffer, ...(lips ? [lips.buffer] : []), ...(O ? [rocks.buffer, cover.buffer, sizes.buffer] : [])]);
 }
 
 self.onmessage = ({ data }) => {
   if (data.type === 'start') {
-    scene = { ...createValley({ ...data, walls: data.walls ? { gsi: data.gsi } : null, falls: data.falls ? {} : null, slopes: data.slopes === false ? null : {} }), rock: data.rock };
+    scene = { ...createValley({ ...data, walls: data.walls ? { gsi: data.gsi } : null, falls: data.falls ? {} : null, slopes: data.slopes === false ? null : {}, pluck: data.blocks === false ? null : {}, boulders: data.blocks === false ? null : {} }), rock: data.rock };
     const { water: w, nx, ny } = scene, start = new Float32Array(nx * ny);
     for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) start[y * nx + x] = scene.bedrock.start[w.at(x, y)];
     // 断面に描く硬い層の下面と上面（m）。硬い層がない地層では送らない

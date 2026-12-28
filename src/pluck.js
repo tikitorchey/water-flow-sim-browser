@@ -13,7 +13,11 @@
 //   4. 段の縁を水が流れ落ちる所では、水は薄く速くなり、上から押さえる水圧もなくなる（縁から先に支えがない）。
 //   5. 流れの速さは乱れで揺らぐ。平均では足りなくても、強い揺らぎがたまに条件を超える。その確率と、
 //      強い揺らぎが来る頻度から、1列がはがれる頻度を決める。平均で超えていれば、すぐにはがれる。
-//   6. はがれた分だけマスの岩が下がり、塊は隣のマスに大岩として積もる。積もった大岩は、次の塊を支える。
+//   6. はがれた塊は、隣のマスに大岩として積もる。積もった大岩は、次の塊を支える。
+//      はがれるのは、マスのいちばん上の層の、縁の1列ずつ。縁は列の長さずつマスの奥へ下がる。
+//      マスより細かい縁の後退は形に表せないので、上の層がマスの端から端まではがれたら、マスの岩を層の厚さだけ下げる
+//      （それまでは、はがれた体積を内部で数える）。マスの平均として少しずつ下げると、縁のマスがくぼみになって水が集まり、
+//      本当はない速い流れで、はがれが止まらなくなる。
 // 「滝」「滝が下がる」「縁だけをはがす」という処理はない。平らな川底の塊は、下流側がむき出しにならないので、ほとんどはがれない。
 //
 // 使っている式
@@ -117,6 +121,8 @@ export class Plucking {
     this.bite = new Float64Array(w.size * 4); // 縁ごとの、まだはがしていない列の数（期待値の積み残し）
     this.rate = new Float64Array(w.size); // マスの縁の、はがれる頻度のいちばん大きな値（列/年）。描画用
     this.taken = new Float64Array(w.size); // マスからはがれた岩の体積 ÷ マスの面積（m）。描画用
+    this.gone = new Float64Array(w.size); // マスのいちばん上の層のうち、はがれた面積の割合。1 になったら、マスの岩を層の厚さだけ下げる
+    this.spent = new Float64Array(w.size); // その層からはがれた岩の体積 ÷ マスの面積（m）。マスを下げるまで、岩の高さには表さない
     this.made = s.grains.map(() => 0); // 大岩にしなかった塊から生まれた粒（m³）
     this.away = s.grains.map(() => 0);
     this.rows = 0; // はがれた列の数
@@ -180,10 +186,14 @@ export class Plucking {
   /** 縁の塊1列をはがし、隣のマスに落とす */
   pluck(i, o) {
     const s = this.bedrock.sediment, w = s.water, area = w.dx * w.dx;
-    const volume = Math.min((o.length * o.height) / w.dx, o.exposed); // 1列の体積 ÷ マスの面積
-    if (volume <= 0) return;
-    s.rock[i] -= volume;
-    s.settle(i);
+    const volume = (o.length * o.height) / w.dx; // 1列（縁の長さ dx、奥行き length、高さ height）の体積 ÷ マスの面積
+    this.spent[i] += volume;
+    this.gone[i] += o.length / w.dx;
+    if (this.gone[i] >= 1 - 1e-9) { // 上の層がマスの端から端まではがれた
+      s.rock[i] -= this.spent[i];
+      s.settle(i);
+      this.gone[i] = this.spent[i] = 0;
+    }
     this.taken[i] += volume;
     this.removed += volume * area;
     this.rows++;
@@ -192,4 +202,7 @@ export class Plucking {
     if (big) big.add([[o.j, 1]], 1, volume, o.rock, blockSize(o.rock));
     else this.world.deliver([[o.j, 1]], (o.rock.rubble ?? this.rubble).map((m) => m * volume), this);
   }
+
+  /** 岩の高さにまだ表していない、はがれた岩の体積（m³） */
+  owed() { let a = 0; for (const v of this.spent) a += v; return a * this.bedrock.sediment.water.dx ** 2; }
 }
