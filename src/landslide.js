@@ -96,9 +96,11 @@ export class Hillside {
    * @param {number} [o.conductivity] 水のしみ込みやすさ（m/s）
    * @param {number} [o.pores] 水が出入りできる隙間の割合
    * @param {ArrayLike<number>} [o.table] 地下水面の高さ（m）。省くと岩の上まで乾いている
+   * @param {(i:number, z:number) => number[]} [o.mass] 場所で強さが変わるとき、マス i・高さ z の [粘着力 kPa, 摩擦係数 tanφ]。
+   *   すべり面の底の高さで呼ぶ（地層ごとに強さが違う崖のため）。省くと earth の値
    */
-  constructor({ nx, ny, dx, ground, rock, earth, loose = { friction: 35, weight: 17 }, runout = 28, swell = 1.15, conductivity = 2e-5, pores = 0.1, table, seed = 1 }) {
-    Object.assign(this, { nx, ny, dx, earth, loose, runout, swell, conductivity, pores });
+  constructor({ nx, ny, dx, ground, rock, earth, loose = { friction: 35, weight: 17 }, runout = 28, swell = 1.15, conductivity = 2e-5, pores = 0.1, table, seed = 1, mass = null }) {
+    Object.assign(this, { nx, ny, dx, earth, loose, runout, swell, conductivity, pores, mass });
     this.z = Float64Array.from(ground);
     this.rock = Float64Array.from(rock);
     this.debris = new Float64Array(nx * ny); // 地面のうち、崩れてたまった土の厚さ
@@ -191,7 +193,7 @@ export class Hillside {
         const soft = Math.min(thick, debris[i]), w = soft * loose.weight + (thick - soft) * earth.weight;
         const inLoose = thick <= debris[i];
         weigh[n] = w; lift[n] = Math.max(0, table[i] - base) * WATER_WEIGHT;
-        hold[n] = inLoose ? 0 : earth.cohesion; grip[n] = inLoose ? tanLoose : tanEarth;
+        if (inLoose) { hold[n] = 0; grip[n] = tanLoose; } else if (this.mass) { const m = this.mass(i, base); hold[n] = m[0]; grip[n] = m[1]; } else { hold[n] = earth.cohesion; grip[n] = tanEarth; }
         cosine[n] = up / r; reach[n] = u; arm[n] = v;
         mx += w * u; my += w * v;
         // 域の縁にかかる塊は、外側がわからないので調べない
