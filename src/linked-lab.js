@@ -7,10 +7,10 @@ const $ = (id) => document.getElementById(id);
 const worker = () => new Worker(new URL('./linked-lab-worker.js', import.meta.url), { type: 'module' });
 const valley = worker(), checker = worker();
 const COLORS = [[224, 123, 57], [239, 210, 122], [154, 134, 216]]; // 砂利・砂・泥
-const SOFT = [125, 114, 99], HARD = [160, 80, 58], WATER = [70, 165, 190];
+const SOFT = [125, 114, 99], HARD = [160, 80, 58], WATER = [70, 165, 190], BOULDER = [196, 192, 184];
 /** 実験の石の削れやすさ（Attal & Lavé, 2006 の表1、1 kmあたりの重さの減り）と、一般的な引張強度の目安 */
 const STONES = { 1: '片岩・軟らかい砂岩 1.7〜31%', 2: '片岩・軟らかい砂岩 1.7〜31%', 5: '石灰岩 0.5〜2.6%、片麻岩 0.4〜1.4%', 10: '花崗岩 0.4%', 20: '珪岩 0.15%' };
-const state = { rock: 'layers', supply: 0.05, haste: 1000, walls: true, falls: true, slopes: true, gsi: 50, mode: 'surface', playing: true, section: 50 };
+const state = { rock: 'layers', supply: 0.05, haste: 1000, walls: true, falls: true, slopes: true, blocks: true, gsi: 50, mode: 'surface', playing: true, section: 50 };
 let latest = null, start = null, hard = null;
 
 function choose(box, options, key, change) {
@@ -33,7 +33,7 @@ function play(on) {
 }
 const restart = () => {
   start = null; hard = null;
-  valley.postMessage({ type: 'start', rock: state.rock, supply: state.supply, rockHaste: state.haste, walls: state.walls, falls: state.falls, slopes: state.slopes, gsi: state.gsi });
+  valley.postMessage({ type: 'start', rock: state.rock, supply: state.supply, rockHaste: state.haste, walls: state.walls, falls: state.falls, slopes: state.slopes, blocks: state.blocks, gsi: state.gsi });
   $('note').textContent = ROCKS[state.rock].note + '。';
   play(true);
 };
@@ -43,6 +43,7 @@ choose('hastes', [[300, '300倍'], [1000, '1000倍'], [3000, '3000倍（粗い�
 choose('walls', [[true, '崩れる'], [false, '崩れない（0.0.2）']], 'walls', restart);
 choose('drops', [[true, '水が宙に飛ぶ'], [false, '飛ばない（0.0.3）']], 'falls', restart);
 choose('hills', [[true, '風化し、雨が流す'], [false, '変わらない（0.0.6）']], 'slopes', restart);
+choose('blockChoice', [[true, 'はがれて大岩になる'], [false, 'はがれない（0.0.7）']], 'blocks', restart);
 choose('joints', [[75, '少ない'], [50, 'ふつう'], [25, '多い']], 'gsi', restart);
 choose('modes', [['surface', '地表'], ['cut', '削れた深さ']], 'mode', () => { legend(); draw(); });
 $('play').onclick = () => play(!state.playing);
@@ -51,7 +52,7 @@ $('again').onclick = restart;
 function legend() {
   const item = (color, text) => `<span><i class="swatch" style="background:rgb(${color})"></i>${text}</span>`;
   $('legend').innerHTML = (state.mode === 'surface'
-    ? item(SOFT, 'むき出しの軟らかい岩') + item(HARD, 'むき出しの硬い層') + GRAINS.map((g, k) => item(COLORS[k], `${g.name}が積もった所`)).join('')
+    ? item(SOFT, 'むき出しの軟らかい岩') + item(HARD, 'むき出しの硬い層') + GRAINS.map((g, k) => item(COLORS[k], `${g.name}が積もった所`)).join('') + item(BOULDER, '大岩')
     : item([60, 56, 50], '削れていない') + item([250, 120, 70], '5 m') + item([255, 240, 200], '10 m以上')) + item(WATER, '水');
 }
 
@@ -83,6 +84,7 @@ function draw() {
           const own = [0, 1, 2].map((q) => COLORS.reduce((a, col, k) => a + col[q] * mix[i * 3 + k], 0));
           c = c.map((v, q) => v + (own[q] - v) * cover);
         }
+        if (latest.cover && latest.cover[i] > 0.02) c = c.map((v, q) => v + (BOULDER[q] - v) * Math.min(1, latest.cover[i]));
       }
       const wet = depth[i] > 0.05 ? Math.min(0.7, 0.15 + depth[i] * 0.25) : 0;
       for (let q = 0; q < 3; q++) p[o + q] = c[q] * light * (1 - wet) + WATER[q] * wet;
@@ -127,10 +129,10 @@ function hardLayer(id, rockPath, cells, x0, x1, Y) {
 /** 谷を横切る断面。元の地面、岩盤、堆積物、水面 */
 function section() {
   const { nx, dx, depth, thick, ground } = latest, y = state.section, svg = $('section'), w = svg.clientWidth, h = svg.clientHeight;
-  const rock = [], bed = [], top = [], first = [];
+  const rock = [], bed = [], top = [], first = [], piled = [];
   for (let x = 0; x < nx; x++) {
-    const i = y * nx + x;
-    bed.push(ground[i]); rock.push(ground[i] - thick[i]); top.push(ground[i] + (depth[i] > 0.02 ? depth[i] : 0));
+    const i = y * nx + x, big = latest.rocks ? latest.rocks[i] : 0;
+    bed.push(ground[i]); piled.push(ground[i] - thick[i]); rock.push(ground[i] - thick[i] - big); top.push(ground[i] + (depth[i] > 0.02 ? depth[i] : 0));
     first.push(start ? start[i] : ground[i]);
   }
   const low = Math.min(...rock) - 1, high = Math.max(...top, ...first) + 1, left = 34, bottom = h - 22;
@@ -141,7 +143,7 @@ function section() {
   const right = w;
   const under = (a) => `M${steps(a)}L${right} ${bottom}L${left} ${bottom}Z`;
   const band = hardLayer('secClip', under(rock), Array.from({ length: nx }, (_, x) => y * nx + x), (k) => left + k * dx * across, (k) => left + (k + 1) * dx * across, Y);
-  svg.innerHTML = `<path d="${under(top)}" fill="rgb(${WATER})"/><path d="${under(bed)}" fill="rgb(${COLORS[1]})"/><path d="${under(rock)}" fill="var(--bed)"/>${band}
+  svg.innerHTML = `<path d="${under(top)}" fill="rgb(${WATER})"/><path d="${under(bed)}" fill="rgb(${COLORS[1]})"/><path d="${under(piled)}" fill="rgb(${BOULDER})"/><path d="${under(rock)}" fill="var(--bed)"/>${band}
     <path d="M${steps(first)}" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="5 4"/>
     <text x="${left - 6}" y="${Y(high) + 10}" text-anchor="end">${high.toFixed(0)}</text><text x="${left - 6}" y="${bottom}" text-anchor="end">${low.toFixed(0)}</text>
     <text x="${left}" y="${h - 4}">高さ（m）。上流から ${((y + 0.5) * dx).toFixed(0)} m の断面</text><text x="${right}" y="${h - 4}" text-anchor="end">幅 ${(nx * dx).toFixed(0)} m、高さは${stretch.toFixed(1)}倍に引き伸ばし</text>`;
@@ -150,13 +152,14 @@ function section() {
 /** 各断面でいちばん低い所をつないだ、谷底の縦断面 */
 function profile() {
   const { nx, ny, dx, depth, thick, ground } = latest, svg = $('profile'), w = svg.clientWidth, h = svg.clientHeight;
-  const rock = [], bed = [], top = [], first = [], lowest = [];
+  const rock = [], bed = [], top = [], first = [], lowest = [], piled = [];
   for (let y = 0; y < ny; y++) {
     let best = 0;
     for (let x = 1; x < nx; x++) if (ground[y * nx + x] < ground[y * nx + best]) best = x;
     const i = y * nx + best;
     lowest.push(i);
-    bed.push(ground[i]); rock.push(ground[i] - thick[i]); top.push(ground[i] + (depth[i] > 0.02 ? depth[i] : 0));
+    const big = latest.rocks ? latest.rocks[i] : 0;
+    bed.push(ground[i]); piled.push(ground[i] - thick[i]); rock.push(ground[i] - thick[i] - big); top.push(ground[i] + (depth[i] > 0.02 ? depth[i] : 0));
     let deepest = Infinity;
     for (let x = 0; x < nx; x++) deepest = Math.min(deepest, start ? start[y * nx + x] : ground[i]);
     first.push(deepest);
@@ -166,7 +169,7 @@ function profile() {
   const line = (a) => a.map((v, k) => `${X(k).toFixed(1)} ${Y(v).toFixed(1)}`).join('L');
   const under = (a) => `M${line(a)}L${w} ${bottom}L${left} ${bottom}Z`;
   const band = hardLayer('rockClip', under(rock), lowest, X, X, Y);
-  svg.innerHTML = `<path d="${under(top)}" fill="rgb(${WATER})"/><path d="${under(bed)}" fill="rgb(${COLORS[1]})"/><path d="${under(rock)}" fill="var(--bed)"/>${band}
+  svg.innerHTML = `<path d="${under(top)}" fill="rgb(${WATER})"/><path d="${under(bed)}" fill="rgb(${COLORS[1]})"/><path d="${under(piled)}" fill="rgb(${BOULDER})"/><path d="${under(rock)}" fill="var(--bed)"/>${band}
     <path d="M${line(first)}" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="5 4"/>
     <text x="${left - 6}" y="16" text-anchor="end">${high.toFixed(0)}</text><text x="${left - 6}" y="${bottom}" text-anchor="end">${low.toFixed(0)}</text>
     <text x="${left}" y="${h - 4}">高さ（m）　上流</text><text x="${w}" y="${h - 4}" text-anchor="end">下流 ${((ny * dx) / 1000).toFixed(2)} km</text>`;
@@ -185,6 +188,8 @@ valley.onmessage = ({ data }) => {
   $('plunge').textContent = data.drops ? `底 ${amount(data.drops.removed)} m³、裏の崩れ ${amount(data.drops.falls)}回 ${amount(data.drops.fallen)} m³` : '–';
   $('width').textContent = `${data.width.toFixed(0)} m`;
   $('falls').textContent = data.walls ? `${amount(data.walls.falls)}回、${amount(data.walls.fallen)} m³` : '–';
+  $('blocks').textContent = data.blocks ? `${amount(data.blocks.rows)}列、${amount(data.blocks.removed)} m³` : '–';
+  $('boulders').textContent = data.boulders ? `残り ${amount(data.boulders.stock)} m³（崩れた岩・はがれた塊から ${amount(data.boulders.entered)} m³、欠けて粒に ${amount(data.boulders.worn)} m³）。動いたいちばん大きな大岩 ${data.boulders.biggest ? `${data.boulders.biggest} m` : 'なし'}` : '–';
   $('slips').textContent = data.walls ? (data.walls.slips ? `${data.walls.slips}回、${amount(data.walls.slid)} m³` : 'なし') : '–';
   const hours = data.flood / 3600;
   $('flood').textContent = hours < 48 ? `${hours.toFixed(0)}時間` : `${(hours / 24).toFixed(0)}日`;
@@ -195,11 +200,11 @@ valley.onmessage = ({ data }) => {
 };
 $('valley').onpointermove = $('valley').onpointerdown = (e) => {
   if (!latest) return;
-  const { nx, ny, depth, thick, mix, cut, hard } = latest, r = $('valley').getBoundingClientRect();
+  const { nx, ny, depth, thick, mix, cut, hard, rocks, sizes } = latest, r = $('valley').getBoundingClientRect();
   const y = Math.min(ny - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * ny))), x = Math.min(nx - 1, Math.max(0, Math.floor(((e.clientY - r.top) / r.height) * nx)));
   if (e.type === 'pointerdown') { state.section = y; draw(); }
   const i = y * nx + x, parts = GRAINS.map((g, k) => `${g.name}${Math.round(mix[i * 3 + k] * 100)}%`).join('、');
-  $('probe').textContent = `${hard[i] ? '硬い層' : '軟らかい岩'}。岩は${cut[i].toFixed(1)} m削れた。${thick[i] < 0.01 ? '岩がむき出し。' : `堆積物 ${thick[i].toFixed(2)} m（表面は${parts}）。`}${depth[i] > 0.02 ? `水深 ${depth[i].toFixed(2)} m。` : ''}`;
+  $('probe').textContent = `${hard[i] ? '硬い層' : '軟らかい岩'}。岩は${cut[i].toFixed(1)} m削れた。${rocks && rocks[i] > 0.01 ? `大岩が厚さ ${rocks[i].toFixed(2)} m（いちばん大きいもので直径 ${sizes[i]} m）。` : ''}${thick[i] < 0.01 ? (rocks && rocks[i] > 0.01 ? '' : '岩がむき出し。') : `堆積物 ${thick[i].toFixed(2)} m（表面は${parts}）。`}${depth[i] > 0.02 ? `水深 ${depth[i].toFixed(2)} m。` : ''}`;
 };
 
 // 答え合わせ
