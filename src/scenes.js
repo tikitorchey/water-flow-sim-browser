@@ -1,7 +1,7 @@
 // メニューの中身。実験室を足すときは、ページを作って DEV の該当する段に page と note を書く。
 
 /** develop から main へマージするたびに上げる。package.json の version と同じ値にする */
-export const VERSION = '0.0.3';
+export const VERSION = '0.0.4';
 
 /** id はアドレスの # に入る（半角英数とハイフン）。page のないものは準備中として並ぶ */
 export const TOP = [
