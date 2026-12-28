@@ -74,6 +74,8 @@ export class Falls {
     this.by = new Int32Array(w.size).fill(-1); // 縁のマスから見た、滝つぼのマス
     this.drop = new Float64Array(w.size); // 縁のマスでの水面の落差（m）。描画用
     this.speed = new Float64Array(w.size); // 滝つぼのマスで、底に届く水の速さ（m/s）。描画用
+    // 滝つぼのマスで、落ちてきた砂利が底 1 m² に1秒に当てる勢い（chip を掛けると m/秒）。大岩の計算（boulders.js）が使う
+    this.blow = new Float64Array(w.size);
     this.made = s.grains.map(() => 0); // 岩から生まれた粒（m³）
     this.away = s.grains.map(() => 0); // 落ちた岩のうち、早回しの間に川が運び去ったとみなした粒（m³）
     this.removed = 0; // 滝つぼの底で欠けた岩（m³）
@@ -98,7 +100,7 @@ export class Falls {
     const B = this.bedrock, s = B.sediment, w = s.water, { h, z, row, dx, nx, ny, stride } = w;
     const { grains, load, boost, outlets } = s, n = this.n, area = dx * dx, fine = B.debris, rough = g * w.manning ** 2;
     const time = this.world.span(dt);
-    boost.fill(0); this.drop.fill(0); this.speed.fill(0);
+    boost.fill(0); this.drop.fill(0); this.speed.fill(0); this.blow.fill(0);
     let fastest = 0;
     for (let y = 0; y < ny; y++) {
       for (let x = row.lo[y], i = w.at(x, y); x <= row.hi[y]; x++, i++) {
@@ -126,6 +128,7 @@ export class Falls {
           power += (c / d) * unit * (stk / (1 + stk)) * 0.5 * dense * v * v;
         }
         if (power === 0 || time === 0) continue;
+        this.blow[j] += power / dx;
         const bare = 1 - B.covered(j);
         if (bare <= 0) continue;
         // 滝つぼの底。欠けた体積を、下のマスの面に広げる
@@ -203,8 +206,10 @@ export class Falls {
   deliver(i, j, volume) {
     if (volume <= 0) return;
     const s = this.bedrock.sediment, w = s.water, h = s.rock[i], lo = s.rock[j];
-    const rock = this.world.rockAt(i, lo + 0.5 * Math.max(0, h - lo)), mix = rock.rubble ?? this.rubble;
-    this.world.deliver([[j, 1]], mix.map((m) => m * volume), this);
+    const rock = this.world.rockAt(i, lo + 0.5 * Math.max(0, h - lo)), mix = rock.rubble ?? this.rubble, big = this.world.boulders;
+    // 大岩の計算（boulders.js）があれば、落ちた岩は割れ目の大きさの大岩になる
+    if (big) big.receive([[j, 1]], volume, [rock], (spots, amounts) => this.world.deliver(spots, amounts, this));
+    else this.world.deliver([[j, 1]], mix.map((m) => m * volume), this);
   }
 
   /** 岩の高さにまだ表していない、落ちた岩の体積（m³） */

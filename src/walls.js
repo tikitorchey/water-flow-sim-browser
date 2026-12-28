@@ -27,6 +27,9 @@ const YEAR = 3.156e7;
 
 export { overhang, rockMass } from './strata.js';
 
+/** マス (x, y) の高さ lo から hi までの岩の種類を、4段に分けて拾う */
+export const rocksOf = (St, x, y, lo, hi) => [0, 1, 2, 3].map((k) => St.rockAt(x, y, lo + ((k + 0.5) / 4) * (hi - lo)));
+
 export class Walls {
   /**
    * @param {import('./bedrock.js').Bedrock} bedrock
@@ -118,7 +121,9 @@ export class Walls {
     if (this.notch[j] < overhang(tension, height, weight)) return;
     const slab = Math.min(this.notch[j], w.dx), drop = Math.min(height, (slab * height) / w.dx);
     s.rock[j] -= drop;
-    this.deliver([[at, drop]], this.mixOf(x, y, base, base + height).map((m) => m * drop));
+    const big = this.world.boulders; // 大岩の計算（boulders.js）があれば、落ちた岩は割れ目の大きさの大岩になる
+    if (big) big.receive([[at, 1]], drop, rocksOf(St, x, y, base, base + height), (spots, amounts) => this.deliver(spots, amounts));
+    else this.deliver([[at, drop]], this.mixOf(x, y, base, base + height).map((m) => m * drop));
     this.fallen += drop * w.dx * w.dx;
     this.falls++;
     this.notch[j] = 0; this.by[j] = -1;
@@ -141,7 +146,7 @@ export class Walls {
     for (let y = 0; y < ny; y++) {
       for (let x = 0; x < nx; x++) {
         const k = y * nx + x, i = w.at(x, y);
-        hs.z[k] = w.z[i]; hs.debris[k] = w.z[i] - s.rock[i];
+        hs.z[k] = w.z[i]; hs.debris[k] = s.loose(i); // 大岩（boulders.js）は崩れても動かさない。重さは岩と同じとみなす
         if (w.h[i] > 0.05) hs.held.push([k, w.z[i] + w.h[i]]);
       }
     }
@@ -169,7 +174,7 @@ export class Walls {
       const x = k % nx, y = (k / nx) | 0, i = w.at(x, y), thick = z0[k] - z1[k];
       if (thick > 0) {
         const soft = d0[k] - hs.debris[k] + Math.max(0, hs.z[k] - z1[k]); // 崩れた中の堆積物（slide で足された分を除く）
-        const loose = Math.min(thick, Math.max(0, soft)), all = w.z[i] - s.rock[i], share = all > 0 ? Math.min(1, loose / all) : 0;
+        const loose = Math.min(thick, Math.max(0, soft)), all = s.loose(i), share = all > 0 ? Math.min(1, loose / all) : 0;
         for (let m = 0; m < n; m++) {
           const a = s.top[m][i] * share, b = s.deep[m][i] * share;
           s.top[m][i] -= a; s.deep[m][i] -= b; pool[m] += a + b;
