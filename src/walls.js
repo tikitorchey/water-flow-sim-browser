@@ -20,45 +20,25 @@
 
 import { chip } from './rock.js';
 import { Hillside } from './landslide.js';
+import { overhang } from './strata.js';
 import { DRY } from './water.js';
 
 const YEAR = 3.156e7;
 
-/**
- * 割れ目のある岩の塊の強さ（Hoek et al., 2002）。tensile は割れ目のない岩の引張強度（Pa）。
- * 斜面の高さ height（m）は、モール・クーロンの粘着力と摩擦角に直すときの、拘束圧の範囲を決める。
- * @returns {{tension:number, cohesion:number, friction:number}} 引張強度と粘着力は Pa、摩擦角はラジアン
- */
-export function rockMass({ tensile, gsi = 50, mi = 10, ratio = 10, height = 20, weight = 26 }) {
-  const ci = ratio * tensile;
-  const s = Math.exp((gsi - 100) / 9), mb = mi * Math.exp((gsi - 100) / 28), a = 0.5 + (Math.exp(-gsi / 15) - Math.exp(-20 / 3)) / 6;
-  const ab = (1 + a) * (2 + a);
-  const cm = (ci * (mb + 4 * s - a * (mb - 8 * s)) * (mb / 4 + s) ** (a - 1)) / (2 * ab); // 岩の塊全体の強さ
-  const most = cm * 0.72 * (cm / (weight * 1e3 * height)) ** -0.91; // 斜面で考える最大の拘束圧
-  const n3 = most / ci, base = (s + mb * n3) ** (a - 1), k = 6 * a * mb * base;
-  return {
-    tension: (s * ci) / mb,
-    friction: Math.asin(k / (2 * ab + k)),
-    cohesion: (ci * ((1 + 2 * a) * s + (1 - a) * mb * n3) * base) / (ab * Math.sqrt(1 + k / ab)),
-  };
-}
-
-/** 長さ length（m）にえぐれた、厚さ height（m）の岩のひさしが折れるか。tension は Pa、weight は kN/m³ */
-export const overhang = (tension, height, weight = 26) => Math.sqrt((tension * height) / (3 * weight * 1e3));
+export { overhang, rockMass } from './strata.js';
 
 export class Walls {
   /**
    * @param {import('./bedrock.js').Bedrock} bedrock
    * @param {object} o
-   * @param {number} [o.gsi] 岩の割れ目の少なさ（0〜100）。100 は割れ目のない岩、25 は割れ目だらけ
-   * @param {number} [o.mi] Hoek–Brown の岩の種類の定数。泥岩 4〜9、砂岩 13〜21
-   * @param {number} [o.weight] 岩の重さ（kN/m³）
-   * @param {number[]} [o.rubble] 落ちた岩が、どの粒にどれだけなるか
+   * 割れ目の多さ（GSI）・岩の定数 mi・岩の重さ・落ちた岩がなる粒の割合は、地層モデル（strata.js）の岩の種類ごとの値を使う
+   * @param {number} [o.weight] 大きな崩れで、岩の上に載った土の重さ（kN/m³）
+   * @param {number[]} [o.rubble] 落ちた岩が、どの粒にどれだけなるか。岩の種類に rubble がないときに使う
    * @param {boolean} [o.slides] 大きな斜面の崩れを調べるか
    * @param {number} [o.every] 大きな崩れを調べる間隔（岩にとっての秒）
    */
-  constructor(bedrock, { gsi = 50, mi = 10, weight = 26, rubble, slides = true, every = 0.5 * YEAR, tries = 500, refine = 30 } = {}) {
-    Object.assign(this, { bedrock, gsi, mi, weight, slides, every, tries, refine });
+  constructor(bedrock, { weight = 26, rubble, slides = true, every = 0.5 * YEAR, tries = 500, refine = 30 } = {}) {
+    Object.assign(this, { bedrock, world: bedrock.world, weight, slides, every, tries, refine });
     const s = bedrock.sediment, w = s.water, n = s.grains.length;
     this.rubble = rubble ?? s.grains.map((_, k) => [0.5, 0.3, 0.2][k] ?? 0);
     this.notch = new Float64Array(w.size); // 足元がえぐれた奥行き（m）
@@ -72,23 +52,18 @@ export class Walls {
     this.slid = 0; // 大きく崩れた岩と土（m³、崩れる前）
     this.slips = []; // 大きな崩れの記録 {time, volume, factor}
     this.last = 0;
-    this.cache = new Map();
     this.touched = [];
     this.mark = new Uint8Array(w.size);
     this.n = n;
-    s.hooks.push((dt) => this.act(dt));
+    this.world.add(this);
   }
 
-  /** 割れ目のない岩の引張強度 tensile（Pa）の岩の、塊としての強さ */
-  props(tensile) {
-    let p = this.cache.get(tensile);
-    if (!p) { p = rockMass({ tensile, gsi: this.gsi, mi: this.mi, weight: this.weight }); this.cache.set(tensile, p); }
-    return p;
-  }
+  /** 岩の種類 rock が崩れたときになる粒の割合 */
+  crumbs(rock) { return rock.rubble ?? this.rubble; }
 
   act(dt) {
-    const B = this.bedrock, s = B.sediment, w = s.water, { h, hu, hv, z, row, dx, nx, ny, stride } = w;
-    const time = dt * B.haste * s.haste * B.slowed, area = dx * dx, fine = B.debris, n = this.n;
+    const B = this.bedrock, W = this.world, s = B.sediment, w = s.water, { h, z, row, dx, nx, ny, stride } = w;
+    const time = W.span(dt), area = dx * dx, fine = B.debris;
     if (time > 0) {
       for (let y = 0; y < ny; y++) {
         for (let x = row.lo[y], i = w.at(x, y); x <= row.hi[y]; x++, i++) {
@@ -118,7 +93,7 @@ export class Walls {
             const v = (r * exposed) / dx; // 欠けた体積 ÷ マスの面積
             s.rock[j] -= v;
             this.chipped += v * area;
-            for (let m = 0; m < n; m++) { s.load[m][i] += (v * fine[m]) / s.haste; this.made[m] += v * fine[m] * area; }
+            W.chips(i, v, fine, this);
             if (!this.mark[j]) { this.mark[j] = 1; this.touched.push(j); }
           }
         }
@@ -126,7 +101,7 @@ export class Walls {
       for (const j of this.touched) { this.mark[j] = 0; s.settle(j); this.topple(j); }
       this.touched.length = 0;
     }
-    if (this.slides && B.time - this.last >= this.every) { this.last = B.time; this.landslides(); }
+    if (this.slides && W.time - this.last >= this.every) { this.last = W.time; this.landslides(); }
   }
 
   /** えぐれが、上の岩が持ちこたえられる長さを超えたら、板状に落とす */
@@ -135,14 +110,15 @@ export class Walls {
     if (at < 0 || this.notch[j] <= 0) return;
     const base = w.z[at], height = s.rock[j] - base;
     if (height <= 0) { this.notch[j] = 0; this.by[j] = -1; return; }
-    const x = (j % w.stride) - 2, y = ((j / w.stride) | 0) - 2;
-    // ひさしの強さは、厚さ方向に平均した岩の塊の引張強度
+    const x = (j % w.stride) - 2, y = ((j / w.stride) | 0) - 2, St = this.world.strata;
+    // ひさしの強さと重さは、厚さ方向に平均した岩の塊の値
     let tension = 0;
-    for (let k = 0; k < 5; k++) tension += this.props(this.bedrock.strength(x, y, base + ((k + 0.5) / 5) * height)).tension / 5;
-    if (this.notch[j] < overhang(tension, height, this.weight)) return;
+    for (let k = 0; k < 5; k++) tension += St.mass(St.rockAt(x, y, base + ((k + 0.5) / 5) * height)).tension / 5;
+    const weight = St.average(x, y, base, base + height, (r) => r.weight, 5);
+    if (this.notch[j] < overhang(tension, height, weight)) return;
     const slab = Math.min(this.notch[j], w.dx), drop = Math.min(height, (slab * height) / w.dx);
     s.rock[j] -= drop;
-    this.deliver([[at, drop]], this.rubble.map((m) => m * drop));
+    this.deliver([[at, drop]], this.mixOf(x, y, base, base + height).map((m) => m * drop));
     this.fallen += drop * w.dx * w.dx;
     this.falls++;
     this.notch[j] = 0; this.by[j] = -1;
@@ -156,7 +132,8 @@ export class Walls {
       let low = Infinity;
       for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) low = Math.min(low, s.rock[w.at(x, y)]);
       const floor = new Float64Array(size).fill(low - 40), ground = new Float64Array(size);
-      const props = (i, zz) => { const p = this.props(B.strength(i % nx, (i / nx) | 0, zz)); return p.pair ??= [p.cohesion / 1e3, Math.tan(p.friction)]; };
+      const St = this.world.strata;
+      const props = (i, zz) => { const p = St.mass(St.rockAt(i % nx, (i / nx) | 0, zz)); return p.pair ??= [p.cohesion / 1e3, Math.tan(p.friction)]; };
       this.hill = new Hillside({ nx, ny, dx, ground, rock: floor, earth: { cohesion: 0, friction: 35, weight: this.weight }, loose: { friction: 35, weight: 19 }, swell: 1 / s.solid, mass: props });
     }
     const hs = this.hill;
@@ -197,9 +174,9 @@ export class Walls {
           const a = s.top[m][i] * share, b = s.deep[m][i] * share;
           s.top[m][i] -= a; s.deep[m][i] -= b; pool[m] += a + b;
         }
-        const rock = thick - loose;
+        const rock = thick - loose, crumbs = this.mixOf(x, y, s.rock[i] - rock, s.rock[i]);
         s.rock[i] -= rock;
-        for (let m = 0; m < n; m++) { pool[m] += rock * this.rubble[m]; this.made[m] += rock * this.rubble[m] * area; }
+        for (let m = 0; m < n; m++) { pool[m] += rock * crumbs[m]; this.made[m] += rock * crumbs[m] * area; }
         s.settle(i);
       }
     }
@@ -209,31 +186,19 @@ export class Walls {
     for (let m = 0; m < n; m++) this.made[m] -= pool[m] * area;
     this.deliver(spots, Array.from(pool));
     this.slid += volume;
-    this.slips.push({ time: B.time, volume, factor: found.factor });
+    this.slips.push({ time: this.world.time, volume, factor: found.factor });
   }
 
-  /**
-   * 崩れた岩と土 amounts（粒ごとの体積 ÷ マスの面積）を、spots [[マス, 重み]] に積もらせる。
-   * 岩は土砂より haste 倍速く変わるので、崩れも haste 倍の頻度で起きる。そのまま全部を川に入れると、
-   * 川が受け取る土砂は実際の haste 倍になり、川底を埋めてしまう。そこで、土砂の時間に見合う 1/haste だけを積もらせ、
-   * 残りは、早回しで飛ばした時間の間に川が運び去ったとみなす（away）。
-   */
-  deliver(spots, amounts) {
-    const B = this.bedrock, s = B.sediment, area = s.water.dx ** 2, keep = 1 / Math.max(1, B.haste * B.slowed);
-    let total = 0;
-    for (const [, weight] of spots) total += weight;
-    for (let m = 0; m < this.n; m++) {
-      this.made[m] += amounts[m] * area;
-      const stay = total > 0 ? amounts[m] * keep : 0;
-      this.away[m] += (amounts[m] - stay) * area;
-      if (stay > 0) for (const [i, weight] of spots) s.deep[m][i] += (stay * weight) / total;
-    }
-    for (const [i] of spots) s.settle(i);
+  /** マス (x, y) の高さ lo から hi までの岩が崩れたときになる粒の割合（厚さ方向の平均） */
+  mixOf(x, y, lo, hi) {
+    const St = this.world.strata, parts = [0, 1, 2, 3].map((k) => this.crumbs(St.rockAt(x, y, lo + ((k + 0.5) / 4) * (hi - lo))));
+    if (parts.every((c) => c === parts[0])) return parts[0];
+    return parts[0].map((_, m) => parts.reduce((a, c) => a + c[m], 0) / 4);
   }
 
-  /** 粒ごとの収支（m³）。岩盤の収支に、壁と斜面から生まれた粒と、運び去ったとみなした粒を足す */
-  ledger() {
-    return this.bedrock.ledger().map((l, k) => ({ ...l, made: l.made + this.made[k], out: l.out + this.away[k], away: this.away[k] }));
-  }
+  /** 崩れた岩と土 amounts（粒ごとの体積 ÷ マスの面積）を、spots [[マス, 重み]] に積もらせる（world.js の deliver） */
+  deliver(spots, amounts) { this.world.deliver(spots, amounts, this); }
+
+  /** 粒ごとの収支（m³）。基盤に登録したすべての計算の分を含む */
+  ledger() { return this.world.ledger(); }
 }
-

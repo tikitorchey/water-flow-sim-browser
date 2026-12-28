@@ -2,6 +2,7 @@
 
 import { Bedrock } from './bedrock.js';
 import { Sediment } from './sediment.js';
+import { Strata } from './strata.js';
 import { Walls } from './walls.js';
 import { Water } from './water.js';
 
@@ -19,7 +20,7 @@ export function createCliff({ height, gsi = 5, strength = 2e6, nx = 36, ny = 24,
   water.fill((x) => (x >= edge + 2 ? 0.3 : 0));
   const sediment = new Sediment(water, { grains: [{ size: 0.03 }, { size: 0.0005 }, { size: 0.00003 }], rock: bed });
   sediment.fixOutlets();
-  const bedrock = new Bedrock(sediment, { strength, haste: 1 });
-  const walls = new Walls(bedrock, { gsi, tries: 1500, refine: 60 });
+  const bedrock = new Bedrock(sediment, { strata: Strata.from(strength, { gsi }), haste: 1 });
+  const walls = new Walls(bedrock, { tries: 1500, refine: 60 });
   return { water, sediment, bedrock, walls, edge };
 }

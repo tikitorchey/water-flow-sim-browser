@@ -27,7 +27,7 @@
 //   ひさしの折れ       : walls.js の overhang（Thorne & Tovey, 1981）と rockMass（Hoek et al., 2002）
 
 import { chip } from './rock.js';
-import { overhang, rockMass } from './walls.js';
+import { overhang } from './strata.js';
 import { DRY, GRAVITY as g } from './water.js';
 
 const WATER = 1000, NU = 1e-6;
@@ -60,13 +60,11 @@ export class Falls {
    * @param {import('./bedrock.js').Bedrock} bedrock
    * @param {object} o
    * @param {number} [o.side] 滝つぼが横に広がる速さ ÷ 底が下がる速さ
-   * @param {number} [o.gsi] 岩の割れ目の少なさ（0〜100）。walls.js と同じ
-   * @param {number} [o.mi] Hoek–Brown の岩の種類の定数
-   * @param {number} [o.weight] 岩の重さ（kN/m³）
-   * @param {number[]} [o.rubble] 落ちた岩が、どの粒にどれだけなるか
+   * @param {number[]} [o.rubble] 落ちた岩が、どの粒にどれだけなるか。岩の種類に rubble がないときに使う
+   * 割れ目の多さ・岩の重さなどは、地層モデル（strata.js）の岩の種類ごとの値を使う
    */
-  constructor(bedrock, { side = 0.15, gsi = 50, mi = 10, weight = 26, rubble } = {}) {
-    Object.assign(this, { bedrock, side, gsi, mi, weight });
+  constructor(bedrock, { side = 0.15, rubble } = {}) {
+    Object.assign(this, { bedrock, world: bedrock.world, side });
     const s = bedrock.sediment, w = s.water, n = s.grains.length;
     this.n = n;
     this.rubble = rubble ?? s.grains.map((_, k) => [0.5, 0.3, 0.2][k] ?? 0);
@@ -85,31 +83,21 @@ export class Falls {
     this.capped = 0; // 1回に下げる深さの上限で抑えた回数
     this.fastest = 0; // 前の回に滝つぼの底が下がったいちばん速い速さ（m/秒、早回し前）。岩の早回しを決めるのに使う
     this.idle = new Uint16Array(w.size); // 縁のマスで、水が宙に飛ばなくなってからの回数
-    this.cache = new Map();
     this.touched = [];
     this.mark = new Uint8Array(w.size);
-    bedrock.parts.push(this);
-    s.hooks.push((dt) => this.act(dt));
+    this.world.add(this);
   }
 
-  props(tensile) {
-    let p = this.cache.get(tensile);
-    if (!p) { p = rockMass({ tensile, gsi: this.gsi, mi: this.mi, weight: this.weight }); this.cache.set(tensile, p); }
-    return p;
-  }
-
-  /** マス i の柱で、高さ lo から hi までの平均の強さ。f は強さを何に直すか */
+  /** マス i の柱で、高さ lo から hi までの平均。f は岩の種類を何に直すか */
   average(i, lo, hi, f) {
     const w = this.bedrock.sediment.water, x = (i % w.stride) - 2, y = ((i / w.stride) | 0) - 2;
-    let sum = 0;
-    for (let k = 0; k < 4; k++) sum += f(this.bedrock.strength(x, y, lo + ((k + 0.5) / 4) * (hi - lo)));
-    return sum / 4;
+    return this.world.strata.average(x, y, lo, hi, f, 4);
   }
 
   act(dt) {
     const B = this.bedrock, s = B.sediment, w = s.water, { h, z, row, dx, nx, ny, stride } = w;
     const { grains, load, boost, outlets } = s, n = this.n, area = dx * dx, fine = B.debris, rough = g * w.manning ** 2;
-    const time = dt * B.haste * s.haste * B.slowed;
+    const time = this.world.span(dt);
     boost.fill(0); this.drop.fill(0); this.speed.fill(0);
     let fastest = 0;
     for (let y = 0; y < ny; y++) {
@@ -148,7 +136,7 @@ export class Falls {
           if (cut > B.most) { cut = B.most; this.capped++; }
           s.rock[j] -= cut;
           this.removed += cut * area;
-          for (let m = 0; m < n; m++) { load[m][j] += (cut * fine[m]) / s.haste; this.made[m] += cut * fine[m] * area; }
+          this.world.chips(j, cut, fine, this);
           if (!this.mark[j]) { this.mark[j] = 1; this.touched.push(j); }
         }
         // 滝の裏の壁。水に沈んでいる高さ（滝つぼの底から下の水面まで）の岩の強さでえぐれる
@@ -156,7 +144,7 @@ export class Falls {
         if (height <= 0) continue;
         if (this.by[i] !== j) this.reset(i, j);
         this.idle[i] = 0;
-        const top = Math.min(tail, s.rock[i]), weak = this.average(i, s.rock[j], Math.max(s.rock[j], top), chip);
+        const top = Math.min(tail, s.rock[i]), weak = this.average(i, s.rock[j], Math.max(s.rock[j], top), (r) => chip(r.tensile));
         // 水に突っ込む所が縁から遠いほど、滝つぼは裏の壁に届きにくい
         const near = Math.min(1, (jet.half + h[j]) / Math.max(jet.reach, 1e-9));
         this.notch[i] += (this.side * power * weak * bare * time * near) / (2 * jet.half);
@@ -189,19 +177,19 @@ export class Falls {
     const s = this.bedrock.sediment, w = s.water, j = this.by[i], height = s.rock[i] - s.rock[j];
     if (this.notch[i] <= 0) return;
     if (height <= 0) { this.reset(i, -1); return; }
-    const tension = this.average(i, s.rock[j], s.rock[i], (t) => this.props(t).tension);
-    if (this.notch[i] < overhang(tension, height, this.weight)) return;
+    const St = this.world.strata, tension = this.average(i, s.rock[j], s.rock[i], (r) => St.mass(r).tension);
+    if (this.notch[i] < overhang(tension, height, this.average(i, s.rock[j], s.rock[i], (r) => r.weight))) return;
     const slab = Math.min(this.notch[i], w.dx * (1 - this.eaten[i])), volume = (slab * height) / w.dx;
     this.spent[i] += volume;
     this.eaten[i] += slab / w.dx;
     this.notch[i] = 0;
-    this.deliver(j, volume);
+    this.deliver(i, j, volume);
     this.fallen += volume * w.dx * w.dx;
     this.falls++;
     if (this.eaten[i] >= 1 - 1e-9) {
       // 縁のマスがまるごと崩れた。マスの岩を滝つぼの底まで下げ、まだ落としていない分を足す
       const lower = Math.max(this.spent[i], height);
-      this.deliver(j, lower - this.spent[i]);
+      this.deliver(i, j, lower - this.spent[i]);
       this.fallen += (lower - this.spent[i]) * w.dx * w.dx;
       s.rock[i] -= lower;
       this.notch[i] = this.eaten[i] = this.spent[i] = 0;
@@ -211,20 +199,12 @@ export class Falls {
     }
   }
 
-  /**
-   * 落ちた岩（体積 ÷ マスの面積）を、滝つぼのマス j に砂利・砂・泥として積もらせる。walls.js の deliver と同じく、
-   * 岩は土砂より haste 倍速く変わるので、土砂の時間に見合う 1/haste だけを積もらせ、残りは川が運び去ったとみなす
-   */
-  deliver(j, volume) {
+  /** 縁のマス i から落ちた岩 volume（体積 ÷ マスの面積）を、滝つぼのマス j に砂利・砂・泥として積もらせる（world.js の deliver） */
+  deliver(i, j, volume) {
     if (volume <= 0) return;
-    const B = this.bedrock, s = B.sediment, area = s.water.dx ** 2, keep = 1 / Math.max(1, B.haste * B.slowed);
-    for (let m = 0; m < this.n; m++) {
-      const all = this.rubble[m] * volume, stay = all * keep;
-      this.made[m] += all * area;
-      this.away[m] += (all - stay) * area;
-      s.deep[m][j] += stay;
-    }
-    s.settle(j);
+    const s = this.bedrock.sediment, w = s.water, h = s.rock[i], lo = s.rock[j];
+    const rock = this.world.rockAt(i, lo + 0.5 * Math.max(0, h - lo)), mix = rock.rubble ?? this.rubble;
+    this.world.deliver([[j, 1]], mix.map((m) => m * volume), this);
   }
 
   /** 岩の高さにまだ表していない、落ちた岩の体積（m³） */

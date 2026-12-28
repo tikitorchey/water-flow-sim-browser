@@ -1,7 +1,7 @@
 // linked-lab.html の画面。計算はすべて Worker に任せる。
 
 import { LINKED_BENCHMARKS } from './linked-benchmarks.js';
-import { GRAINS, LAYER, ROCKS } from './linked-scenes.js';
+import { GRAINS, ROCKS } from './linked-scenes.js';
 
 const $ = (id) => document.getElementById(id);
 const worker = () => new Worker(new URL('./linked-lab-worker.js', import.meta.url), { type: 'module' });
@@ -11,7 +11,7 @@ const SOFT = [125, 114, 99], HARD = [160, 80, 58], WATER = [70, 165, 190];
 /** 実験の石の削れやすさ（Attal & Lavé, 2006 の表1、1 kmあたりの重さの減り）と、一般的な引張強度の目安 */
 const STONES = { 1: '片岩・軟らかい砂岩 1.7〜31%', 2: '片岩・軟らかい砂岩 1.7〜31%', 5: '石灰岩 0.5〜2.6%、片麻岩 0.4〜1.4%', 10: '花崗岩 0.4%', 20: '珪岩 0.15%' };
 const state = { rock: 'layers', supply: 0.05, haste: 1000, walls: true, falls: true, gsi: 50, mode: 'surface', playing: true, section: 50 };
-let latest = null, start = null;
+let latest = null, start = null, hard = null;
 
 function choose(box, options, key, change) {
   $(box).append(...options.map(([value, label]) => {
@@ -32,7 +32,7 @@ function play(on) {
   valley.postMessage({ type: 'play', playing: on });
 }
 const restart = () => {
-  start = null;
+  start = null; hard = null;
   valley.postMessage({ type: 'start', rock: state.rock, supply: state.supply, rockHaste: state.haste, walls: state.walls, falls: state.falls, gsi: state.gsi });
   $('note').textContent = ROCKS[state.rock].note + '。';
   play(true);
@@ -109,6 +109,20 @@ function draw() {
   section();
 }
 
+/**
+ * 断面に描く硬い層。cells は断面に並ぶマス、x0・x1 は k 番目のマスの左右の端、Y は高さを縦の位置に直す。
+ * 岩盤の形 rockPath で切り抜く
+ */
+function hardLayer(id, rockPath, cells, x0, x1, Y) {
+  if (!hard) return '';
+  const upper = [], lower = [];
+  cells.forEach((i, k) => {
+    upper.push(`${x0(k).toFixed(1)} ${Y(hard.hi[i]).toFixed(1)}L${x1(k).toFixed(1)} ${Y(hard.hi[i]).toFixed(1)}`);
+    lower.unshift(`${x1(k).toFixed(1)} ${Y(hard.lo[i]).toFixed(1)}L${x0(k).toFixed(1)} ${Y(hard.lo[i]).toFixed(1)}`);
+  });
+  return `<clipPath id="${id}"><path d="${rockPath}"/></clipPath><path d="M${upper.join('L')}L${lower.join('L')}Z" fill="#a0503a" clip-path="url(#${id})"/>`;
+}
+
 /** 谷を横切る断面。元の地面、岩盤、堆積物、水面 */
 function section() {
   const { nx, dx, depth, thick, ground } = latest, y = state.section, svg = $('section'), w = svg.clientWidth, h = svg.clientHeight;
@@ -125,8 +139,7 @@ function section() {
   const steps = (a) => a.map((v, k) => `${(left + k * dx * across).toFixed(1)} ${Y(v).toFixed(1)}L${(left + (k + 1) * dx * across).toFixed(1)} ${Y(v).toFixed(1)}`).join('L');
   const right = w;
   const under = (a) => `M${steps(a)}L${right} ${bottom}L${left} ${bottom}Z`;
-  const band = state.rock === 'layers' ? `<clipPath id="secClip"><path d="${under(rock)}"/></clipPath>
-    <rect x="${left}" width="${right - left}" y="${Y(LAYER[1])}" height="${Y(LAYER[0]) - Y(LAYER[1])}" fill="#a0503a" clip-path="url(#secClip)"/>` : '';
+  const band = hardLayer('secClip', under(rock), Array.from({ length: nx }, (_, x) => y * nx + x), (k) => left + k * dx * across, (k) => left + (k + 1) * dx * across, Y);
   svg.innerHTML = `<path d="${under(top)}" fill="rgb(${WATER})"/><path d="${under(bed)}" fill="rgb(${COLORS[1]})"/><path d="${under(rock)}" fill="var(--bed)"/>${band}
     <path d="M${steps(first)}" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="5 4"/>
     <text x="${left - 6}" y="${Y(high) + 10}" text-anchor="end">${high.toFixed(0)}</text><text x="${left - 6}" y="${bottom}" text-anchor="end">${low.toFixed(0)}</text>
@@ -136,22 +149,22 @@ function section() {
 /** 各断面でいちばん低い所をつないだ、谷底の縦断面 */
 function profile() {
   const { nx, ny, dx, depth, thick, ground } = latest, svg = $('profile'), w = svg.clientWidth, h = svg.clientHeight;
-  const rock = [], bed = [], top = [], first = [];
+  const rock = [], bed = [], top = [], first = [], lowest = [];
   for (let y = 0; y < ny; y++) {
     let best = 0;
     for (let x = 1; x < nx; x++) if (ground[y * nx + x] < ground[y * nx + best]) best = x;
     const i = y * nx + best;
+    lowest.push(i);
     bed.push(ground[i]); rock.push(ground[i] - thick[i]); top.push(ground[i] + (depth[i] > 0.02 ? depth[i] : 0));
-    let lowest = Infinity;
-    for (let x = 0; x < nx; x++) lowest = Math.min(lowest, start ? start[y * nx + x] : ground[i]);
-    first.push(lowest);
+    let deepest = Infinity;
+    for (let x = 0; x < nx; x++) deepest = Math.min(deepest, start ? start[y * nx + x] : ground[i]);
+    first.push(deepest);
   }
   const low = Math.min(...rock) - 1, high = Math.max(...top, ...first) + 1, left = 34, bottom = h - 22;
   const X = (k) => left + (k / (ny - 1)) * (w - left), Y = (v) => bottom - ((v - low) / (high - low)) * (bottom - 8);
   const line = (a) => a.map((v, k) => `${X(k).toFixed(1)} ${Y(v).toFixed(1)}`).join('L');
   const under = (a) => `M${line(a)}L${w} ${bottom}L${left} ${bottom}Z`;
-  const band = state.rock === 'layers' ? `<clipPath id="rockClip"><path d="${under(rock)}"/></clipPath>
-    <rect x="${left}" width="${w - left}" y="${Y(LAYER[1])}" height="${Y(LAYER[0]) - Y(LAYER[1])}" fill="#a0503a" clip-path="url(#rockClip)"/>` : '';
+  const band = hardLayer('rockClip', under(rock), lowest, X, X, Y);
   svg.innerHTML = `<path d="${under(top)}" fill="rgb(${WATER})"/><path d="${under(bed)}" fill="rgb(${COLORS[1]})"/><path d="${under(rock)}" fill="var(--bed)"/>${band}
     <path d="M${line(first)}" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="5 4"/>
     <text x="${left - 6}" y="16" text-anchor="end">${high.toFixed(0)}</text><text x="${left - 6}" y="${bottom}" text-anchor="end">${low.toFixed(0)}</text>
@@ -160,7 +173,7 @@ function profile() {
 
 const amount = (v) => (v >= 1e4 ? `${(v / 1e4).toFixed(1)}万` : v.toFixed(0));
 valley.onmessage = ({ data }) => {
-  if (data.type === 'start') { start = data.start; return; }
+  if (data.type === 'start') { start = data.start; hard = data.hard; return; }
   latest = data;
   requestAnimationFrame(() => { draw(); valley.postMessage({ type: 'drawn' }); });
   $('years').textContent = `${data.years.toFixed(1)}年`;
