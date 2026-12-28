@@ -21,15 +21,21 @@ function frame() {
     }
   }
   ready = false;
+  const W = scene.walls;
+  // 谷の幅: 岩が1 m以上削れた幅の、断面ごとの平均（上流端と下流端の近くは除く）
+  let wide = 0;
+  for (let y = 5; y < ny - 5; y++) for (let x = 0; x < nx; x++) if (cut[y * nx + x] > 1) wide++;
   self.postMessage({
     type: 'frame', nx, ny, dx: scene.dx, depth, thick, ground, cut, hard, mix, deepest,
-    flood: s.age, years: r.time / 3.156e7, slowed: r.slowed, removed: r.removed, ledger: r.ledger(),
+    flood: s.age, years: r.time / 3.156e7, slowed: r.slowed, removed: r.removed, ledger: (W ?? r).ledger(),
+    width: (wide * scene.dx) / (ny - 10),
+    walls: W && { falls: W.falls, fallen: W.fallen, chipped: W.chipped, slips: W.slips.length, slid: W.slid },
   }, [depth.buffer, thick.buffer, ground.buffer, cut.buffer, hard.buffer, mix.buffer]);
 }
 
 self.onmessage = ({ data }) => {
   if (data.type === 'start') {
-    scene = { ...createValley(data), rock: data.rock };
+    scene = { ...createValley({ ...data, walls: data.walls ? { gsi: data.gsi } : null }), rock: data.rock };
     const { water: w, nx, ny } = scene, start = new Float32Array(nx * ny);
     for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) start[y * nx + x] = scene.bedrock.start[w.at(x, y)];
     self.postMessage({ type: 'start', start });

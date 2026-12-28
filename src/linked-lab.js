@@ -10,7 +10,7 @@ const COLORS = [[224, 123, 57], [239, 210, 122], [154, 134, 216]]; // 砂利・�
 const SOFT = [125, 114, 99], HARD = [160, 80, 58], WATER = [70, 165, 190];
 /** 実験の石の削れやすさ（Attal & Lavé, 2006 の表1、1 kmあたりの重さの減り）と、一般的な引張強度の目安 */
 const STONES = { 1: '片岩・軟らかい砂岩 1.7〜31%', 2: '片岩・軟らかい砂岩 1.7〜31%', 5: '石灰岩 0.5〜2.6%、片麻岩 0.4〜1.4%', 10: '花崗岩 0.4%', 20: '珪岩 0.15%' };
-const state = { rock: 'layers', supply: 0.05, haste: 1000, mode: 'surface', playing: true };
+const state = { rock: 'layers', supply: 0.05, haste: 1000, walls: true, gsi: 50, mode: 'surface', playing: true, section: 50 };
 let latest = null, start = null;
 
 function choose(box, options, key, change) {
@@ -33,13 +33,15 @@ function play(on) {
 }
 const restart = () => {
   start = null;
-  valley.postMessage({ type: 'start', rock: state.rock, supply: state.supply, rockHaste: state.haste });
+  valley.postMessage({ type: 'start', rock: state.rock, supply: state.supply, rockHaste: state.haste, walls: state.walls, gsi: state.gsi });
   $('note').textContent = ROCKS[state.rock].note + '。';
   play(true);
 };
 choose('rocks', Object.entries(ROCKS).map(([id, r]) => [id, r.name]), 'rock', restart);
 choose('supplies', [[0.01, '少ない 0.01 m³'], [0.05, '中くらい 0.05 m³'], [0.15, '多い 0.15 m³']], 'supply', restart);
 choose('hastes', [[300, '300倍'], [1000, '1000倍'], [3000, '3000倍（粗い）']], 'haste', restart);
+choose('walls', [[true, '崩れる'], [false, '崩れない（0.0.2）']], 'walls', restart);
+choose('joints', [[75, '少ない'], [50, 'ふつう'], [25, '多い']], 'gsi', restart);
 choose('modes', [['surface', '地表'], ['cut', '削れた深さ']], 'mode', () => { legend(); draw(); });
 $('play').onclick = () => play(!state.playing);
 $('again').onclick = restart;
@@ -89,7 +91,36 @@ function draw() {
   const map = $('valley'), big = map.getContext('2d');
   big.imageSmoothingEnabled = false;
   big.drawImage(small, 0, 0, map.width, map.height);
+  // 横断面の位置
+  const sx = ((state.section + 0.5) / ny) * map.width;
+  big.strokeStyle = 'rgba(255,255,255,0.85)'; big.setLineDash([6, 5]); big.lineWidth = 2;
+  big.beginPath(); big.moveTo(sx, 0); big.lineTo(sx, map.height); big.stroke(); big.setLineDash([]);
   profile();
+  section();
+}
+
+/** 谷を横切る断面。元の地面、岩盤、堆積物、水面 */
+function section() {
+  const { nx, dx, depth, thick, ground } = latest, y = state.section, svg = $('section'), w = svg.clientWidth, h = svg.clientHeight;
+  const rock = [], bed = [], top = [], first = [];
+  for (let x = 0; x < nx; x++) {
+    const i = y * nx + x;
+    bed.push(ground[i]); rock.push(ground[i] - thick[i]); top.push(ground[i] + (depth[i] > 0.02 ? depth[i] : 0));
+    first.push(start ? start[i] : ground[i]);
+  }
+  const low = Math.min(...rock) - 1, high = Math.max(...top, ...first) + 1, left = 34, bottom = h - 22;
+  // 高さは横より引き伸ばす。その倍率は図に書く
+  const across = (w - left) / (nx * dx), up = (bottom - 8) / Math.max(1, high - low), stretch = up / across;
+  const Y = (v) => bottom - (v - low) * up;
+  const steps = (a) => a.map((v, k) => `${(left + k * dx * across).toFixed(1)} ${Y(v).toFixed(1)}L${(left + (k + 1) * dx * across).toFixed(1)} ${Y(v).toFixed(1)}`).join('L');
+  const right = w;
+  const under = (a) => `M${steps(a)}L${right} ${bottom}L${left} ${bottom}Z`;
+  const band = state.rock === 'layers' ? `<clipPath id="secClip"><path d="${under(rock)}"/></clipPath>
+    <rect x="${left}" width="${right - left}" y="${Y(LAYER[1])}" height="${Y(LAYER[0]) - Y(LAYER[1])}" fill="#a0503a" clip-path="url(#secClip)"/>` : '';
+  svg.innerHTML = `<path d="${under(top)}" fill="rgb(${WATER})"/><path d="${under(bed)}" fill="rgb(${COLORS[1]})"/><path d="${under(rock)}" fill="var(--bed)"/>${band}
+    <path d="M${steps(first)}" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <text x="${left - 6}" y="${Y(high) + 10}" text-anchor="end">${high.toFixed(0)}</text><text x="${left - 6}" y="${bottom}" text-anchor="end">${low.toFixed(0)}</text>
+    <text x="${left}" y="${h - 4}">高さ（m）。上流から ${((y + 0.5) * dx).toFixed(0)} m の断面</text><text x="${right}" y="${h - 4}" text-anchor="end">幅 ${(nx * dx).toFixed(0)} m、高さは${stretch.toFixed(1)}倍に引き伸ばし</text>`;
 }
 
 /** 各断面でいちばん低い所をつないだ、谷底の縦断面 */
@@ -124,7 +155,10 @@ valley.onmessage = ({ data }) => {
   requestAnimationFrame(() => { draw(); valley.postMessage({ type: 'drawn' }); });
   $('years').textContent = `${data.years.toFixed(1)}年`;
   $('deepest').textContent = `${data.deepest.toFixed(1)} m`;
-  $('removed').textContent = `${amount(data.removed)} m³`;
+  $('removed').textContent = `${amount(data.removed + (data.walls ? data.walls.chipped + data.walls.fallen + data.walls.slid : 0))} m³`;
+  $('width').textContent = `${data.width.toFixed(0)} m`;
+  $('falls').textContent = data.walls ? `${amount(data.walls.falls)}回、${amount(data.walls.fallen)} m³` : '–';
+  $('slips').textContent = data.walls ? (data.walls.slips ? `${data.walls.slips}回、${amount(data.walls.slid)} m³` : 'なし') : '–';
   const hours = data.flood / 3600;
   $('flood').textContent = hours < 48 ? `${hours.toFixed(0)}時間` : `${(hours / 24).toFixed(0)}日`;
   $('ledger').innerHTML = data.ledger.map((l, k) => {
@@ -136,6 +170,7 @@ $('valley').onpointermove = $('valley').onpointerdown = (e) => {
   if (!latest) return;
   const { nx, ny, depth, thick, mix, cut, hard } = latest, r = $('valley').getBoundingClientRect();
   const y = Math.min(ny - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * ny))), x = Math.min(nx - 1, Math.max(0, Math.floor(((e.clientY - r.top) / r.height) * nx)));
+  if (e.type === 'pointerdown') { state.section = y; draw(); }
   const i = y * nx + x, parts = GRAINS.map((g, k) => `${g.name}${Math.round(mix[i * 3 + k] * 100)}%`).join('、');
   $('probe').textContent = `${hard[i] ? '硬い層' : '軟らかい岩'}。岩は${cut[i].toFixed(1)} m削れた。${thick[i] < 0.01 ? '岩がむき出し。' : `堆積物 ${thick[i].toFixed(2)} m（表面は${parts}）。`}${depth[i] > 0.02 ? `水深 ${depth[i].toFixed(2)} m。` : ''}`;
 };
@@ -165,7 +200,7 @@ checker.onmessage = ({ data }) => {
   $(`test-${data.id}`).querySelector('.verdict').textContent = `${data.error < b.limit ? '合格' : '不合格'}　誤差 ${(data.error * 100).toFixed(1)}%`;
   plot(data.id);
 };
-addEventListener('resize', () => { Object.keys(plots).forEach(plot); if (latest) profile(); });
+addEventListener('resize', () => { Object.keys(plots).forEach(plot); if (latest) { profile(); section(); } });
 
 legend();
 restart();

@@ -20,8 +20,8 @@ function cuts({ water: w, sediment: s, bedrock: r, nx, ny }) {
   });
 }
 
-test('谷で、岩と粒の総量が保たれ、値が壊れない', () => {
-  const v = createValley({ rockHaste: 3000 });
+test('谷で、岩と粒の総量が保たれ、値が壊れない（壁は崩さない）', () => {
+  const v = createValley({ rockHaste: 3000, walls: null });
   while (v.bedrock.time < 3 * YEAR) v.sediment.step();
   assert.ok(v.bedrock.removed > 0);
   for (const l of v.bedrock.ledger()) {
@@ -39,8 +39,8 @@ test('砂利を送らなければ、岩は削れない', () => {
   assert.equal(v.bedrock.removed, 0);
 });
 
-test('軟らかい岩は硬い層の上面まで掘り下がって止まり、硬い層の下流端に急な段ができる', () => {
-  const v = createValley({ rock: 'layers', rockHaste: 3000 });
+test('軟らかい岩は硬い層の上面まで掘り下がって止まり、硬い層の下流端に急な段ができる（壁は崩さない）', () => {
+  const v = createValley({ rock: 'layers', rockHaste: 3000, walls: null });
   while (v.bedrock.time < 20 * YEAR) v.sediment.step();
   const cut = cuts(v), floor = (y) => { let a = Infinity; for (let x = 0; x < v.nx; x++) a = Math.min(a, v.sediment.rock[v.water.at(x, y)]); return a; };
   const mid = v.nx >> 1, upper = [], above = [];

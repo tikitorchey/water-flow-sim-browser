@@ -24,6 +24,7 @@ import { DRY, GRAVITY as g } from './water.js';
 /** Sklar & Dietrich (2004) が式を合わせたときの、粒が動き出すシールズ数 */
 const START = 0.03;
 const WATER = 1000;
+const ROOT_2PI = Math.sqrt(2 * Math.PI);
 
 /** 砂利が岩に当たる勢いの、流れの強さによる補正。stress は摩擦速度の2乗（m²/s²）。浮いて流れる粒は0 */
 export function impact(stress, size, excess, fall) {
@@ -62,6 +63,9 @@ export class Bedrock {
     this.slowed = 1; // 直近の回で、早回しを何分の1にしたか
     this.drop = new Float64Array(sediment.water.size);
     this.rate = new Float64Array(n);
+    // 谷の壁の計算（walls.js）が使う。そのマスで跳ねている砂利が、壁 1 m² に1秒にぶつけるエネルギー（W/m²）と、跳ぶ高さ（m）
+    this.side = new Float64Array(sediment.water.size);
+    this.band = new Float64Array(sediment.water.size);
     sediment.hooks.push((dt) => this.wear(dt));
   }
 
@@ -81,23 +85,34 @@ export class Bedrock {
     const fine = this.debris;
     let deepest = 0;
     this.drop.fill(0);
+    this.side.fill(0);
+    this.band.fill(0);
     for (let y = 0; y < w.ny; y++) {
       for (let x = row.lo[y], i = w.at(x, y); x <= row.hi[y]; x++, i++) {
         const d = h[i];
         if (d <= DRY || pull[i] <= 0) continue;
         const flow = Math.hypot(hu[i], hv[i]);
         // 砂利ごとに、流れている量と当たる勢いから「1秒に当たるエネルギー ÷ (chip の逆数)」を求める
-        let hit = 0;
+        let hit = 0, moving = 0;
         for (let k = 0; k < n; k++) {
           const G = grains[k], c = load[k][i];
           this.rate[k] = 0;
           if (c <= 0) continue;
           const f = impact(pull[i], G.size, G.excess, G.fall);
           if (f === 0) continue;
-          const strike = factor[k] * (c / d) * flow * f; // 1秒・1 m² あたり、chip に掛ける量
+          const carried = (c / d) * flow, strike = factor[k] * carried * f; // 1秒・1 m² あたり、chip に掛ける量
           this.rate[k] = strike;
           hit += strike;
+          // 壁に横から当たる分。跳ねる砂利は、速さ us・高さ hs の層を流れ、川底近くの乱れの横向きのゆらぎ
+          // （標準偏差 1.63 u*、Nezu & Nakagawa, 1993）で壁へ向かう。ゆらぎを正規分布とすると、
+          // 壁 1 m² に1秒にぶつかる粒の体積は 濃さ × σ/√(2π)、1回の勢いの平均は 2σ² ×（質量/2）
+          const over = pull[i] / (G.excess * g * G.size * START) - 1;
+          const us = 1.56 * Math.sqrt(G.excess * g * G.size) * over ** 0.56, hs = 1.44 * G.size * Math.sqrt(over), sway = 1.63 * Math.sqrt(pull[i]);
+          this.side[i] += ((G.excess + 1) * WATER * carried * sway * sway * sway) / (ROOT_2PI * us * hs);
+          this.band[i] += carried * hs;
+          moving += carried;
         }
+        if (moving > 0) this.band[i] /= moving;
         if (hit === 0) continue;
         // 砂利は、岩に当たっても積もった砂利に当たっても、自分の強さに応じて欠ける（早回ししない）
         if (own > 0) {
