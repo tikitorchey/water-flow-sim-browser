@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>水・土砂・岩をつないだ実験室</title>
+<meta name="claude:search" content="水の流れ、運ばれる砂利・砂・泥、砂利に削られる岩盤を、ひとつの地形の上でつないで計算する実験ページ。硬い地層に急な段ができて上流へ移る様子、砂利が岩を守る覆いの効果、流れるほど欠けて減る砂利を、理論や水槽実験と比べながら確かめる。岩盤侵食、遷急点、地形シミュレーション。">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<link rel="stylesheet" href="lab.css">
+<style>
+  #valley { width: 100%; aspect-ratio: 140 / 40; display: block; border-radius: 12px; cursor: crosshair; background: var(--panel); touch-action: manipulation; image-rendering: pixelated; }
+  #profile { height: 260px; }
+  .plotted svg { height: 200px; }
+</style>
+</head>
+<body>
+<main>
+<h1>水・土砂・岩をつないだ実験室</h1>
+<p>水、運ばれる土砂、削られる岩盤を、ひとつの地形の上で同時に計算します。幅320 m、長さ1.1 kmの傾いた台地に毎秒40 m³の水と土砂を流し続け、谷がどう刻まれるかを見ます。</p>
+<div id="stage">
+  <div class="wide">
+    <canvas id="valley" width="840" height="240" role="img" aria-label="台地を真上から見た地図。左が上流、右が下流。水、積もった土砂、むき出しの岩"></canvas>
+    <div class="key" id="legend"></div>
+    <p id="probe">地図に触れると、その場所の岩と土砂の様子が出ます。</p>
+  </div>
+  <div>
+    <h3>谷底に沿った縦の断面</h3>
+    <svg id="profile" role="img" aria-label="谷底に沿った、元の地面、岩盤、堆積物、水面の断面"></svg>
+    <div class="key">
+      <span><i class="swatch" style="background:#7fe0de"></i>水</span>
+      <span><i class="swatch" style="background:#efd27a"></i>堆積物</span>
+      <span><i class="swatch" style="background:#7d7263"></i>軟らかい岩</span>
+      <span><i class="swatch" style="background:#a0503a"></i>硬い層</span>
+      <span><i style="width:22px;height:0;border-top:2px dashed #f6f3ea"></i>元の地面</span>
+    </div>
+    <p>高さは横の長さより大きく引き伸ばしています。谷底は、各断面でいちばん低い所をつないだ線です。</p>
+  </div>
+  <div>
+    <h3 id="rockLabel">岩</h3><div class="seg" id="rocks" role="group" aria-labelledby="rockLabel"></div>
+    <h3 id="supplyLabel">送る砂利（1秒あたり。砂も同じ量、泥は半分）</h3><div class="seg" id="supplies" role="group" aria-labelledby="supplyLabel"></div>
+    <h3 id="hasteLabel">岩の早回し（土砂の20倍に、さらに掛ける）</h3><div class="seg" id="hastes" role="group" aria-labelledby="hasteLabel"></div>
+    <h3 id="modeLabel">色分け</h3><div class="seg" id="modes" role="group" aria-labelledby="modeLabel"></div>
+    <div class="seg"><button id="play">止める</button><button id="again">最初から</button></div>
+    <dl>
+      <div><dt>岩にとっての経過</dt><dd id="years">0年</dd></div>
+      <div><dt>いちばん深く削れた所</dt><dd id="deepest">–</dd></div>
+      <div><dt>削れた岩</dt><dd id="removed">–</dd></div>
+      <div><dt>洪水が続いた時間（土砂）</dt><dd id="flood">–</dd></div>
+    </dl>
+    <p id="note"></p>
+  </div>
+  <div class="wide">
+    <h3>粒の行き先</h3>
+    <table><thead><tr><th>粒</th><th>送った</th><th>岩から</th><th>砂利が欠けて</th><th>積もった</th><th>水の中</th><th>外へ出た</th><th>合計のずれ</th></tr></thead><tbody id="ledger"></tbody></table>
+    <p>量は、隙間を除いた体積（m³）です。削れた岩と欠けた砂利は、泥になって流れます。</p>
+  </div>
+</div>
+
+<h2>書いてある法則</h2>
+<ul>
+  <li>水は、質量と運動量の保存だけで流れる（水の実験室と同じ計算）。</li>
+  <li>土砂は粒の種類ごとに増えも減りもせず、流れの強さで決まる量まで運ばれる（土砂の実験室と同じ計算）。</li>
+  <li>岩は、流れている砂利が当たったぶんだけ欠ける。砂利がなければ削れない。</li>
+  <li>川底に積もった堆積物は、その下の岩を守る。覆い具合は、積もった量そのもので決まる。</li>
+  <li>欠けた岩と、当たるたびに自分も欠ける砂利は、泥になって流れる。</li>
+</ul>
+<p>「滝」「峡谷」「段丘」「砂利が多すぎると削れない」という処理はありません。岩が欠ける量は、岩の実験室で1粒ずつの計算と2割以内で合うことを確かめた Sklar と Dietrich（2004）の式です。砂利を1粒ずつ追うと数 km の谷には重すぎるので、その平均の結果を、土砂の計算と同じマスで使っています。</p>
+<p>岩は土砂よりずっとゆっくり変わるので、岩だけをさらに早回ししています。1000倍までは、倍率を3倍変えても谷底の高さは0.7 mほどしか変わりません。3000倍にすると、上流の掘り込みが1.5 mほど浅くなります。経過年数は、この洪水が一年中続いた場合の年数です。実際の川は洪水のときにしか削らないので、本当の年数はこれより何十倍も長くなります。</p>
+
+<h2>答え合わせ</h2>
+<p>お使いの端末で計算し直しています。全部で10秒ほどかかります。</p>
+<div class="key">
+  <span><i style="width:22px;height:2px;background:var(--ink)"></i>理論</span>
+  <span><i style="width:8px;height:8px;border-radius:50%;background:var(--water)"></i>計算</span>
+</div>
+<div id="tests" class="plotted"></div>
+
+<h3 style="margin-top:32px">砂利の欠けやすさと、実際の石</h3>
+<p>流れるほど減る砂利の割合を、砂利の強さごとに計算しました（上の「砂利が多すぎても少なすぎても削れない」と同じ流れ）。右の列は、ネパールのマルシャンディ川の石を回転水路で転がした <a href="https://projects.eri.ucsb.edu/nepal/publications/AttalLave_MarsyPaper_GSAB2006.pdf">Attal と Lavé（2006）の実験</a>の値です。岩の強さの目安は一般的な範囲で、実験の石を測ったものではありません。</p>
+<table><thead><tr><th>砂利の引張強度</th><th>1 kmで減る割合（計算）</th><th>近い強さの石（実験）</th></tr></thead><tbody id="wear"></tbody></table>
+
+<h2>出てきた現象と現実</h2>
+<ul>
+  <li><b>硬い層の急な段が、上流へ移っていく。</b>硬い層が軟らかい層の上に載っている所で、下流の軟らかい岩だけが速く削れ、硬い層の端に急な段ができます。段は硬い層を削りながら上流へ動きます。速さは年5 mほどです（洪水が一年中続いた場合）。ナイアガラの滝など、硬い帽岩をもつ滝が上流へ後退するのと同じ向きです。ただし、高さのデータなので垂直な滝にはならず、1マス（8 m）ごとに数 mずつ下がる急な瀬になります。</li>
+  <li><b>段の上流で、硬い層の上に砂利がたまる。</b>軟らかい岩を硬い層の上面まで削り下げると、川はそこで削れなくなり、緩くなった川底に砂利が積もって岩を覆います。岩の上に薄い砂利が載った平らな川底は、実際の岩盤河川にもよく見られます。</li>
+  <li><b>段の下流は、砂利の川になる。</b>下流端の高さ（侵食基準面）まで削り下げると、砂利が岩を覆い、それ以上は削れません。</li>
+  <li><b>砂利が多いと、川は埋まって岩は削れない。</b>運びきれない砂利が積もり、川は何本にも分かれて広がります。岩は砂利に守られ、元の高さのままです。</li>
+  <li><b>砂利が少ないと、下流端より低く掘ることがある。</b>勾配がなくなっても、跳ねる砂利は岩をたたき続けるので、下流端の手前を1 mほど低く掘ってから砂利に埋まります。Sklar と Dietrich の式では、流れが弱まるほど1回の跳躍が短くなり、たたく回数が増えるためです。実際の川の淵にあたるかは、まだ確かめていません。</li>
+</ul>
+
+<h2>まだ表せないこと</h2>
+<ul>
+  <li>岩は真下にしか削れず、谷の壁は崩れません。谷は水の流れている幅のまま深くなります。斜面の崩れとつなぐのは次の段階です。</li>
+  <li>滝つぼのえぐれや、岩の割れ目からはがれる削れ方（プラッキング）は入っていません。急な段は垂直な滝にならず、急な瀬になります。</li>
+  <li>雨は降らず、水源は上流の1か所だけです。</li>
+  <li>欠けた砂利は、小さい砂利ではなく泥になります。粒の種類が3つに決まっているためです。</li>
+  <li>硬い石ほど、砂利の欠け方が実験より小さく出ます。花崗岩ほどの強さで実験の約4分の1、珪岩ほどで約7分の1です。欠ける量が岩の強さの2乗に反比例するという式が、硬い石では効きすぎている可能性があります。</li>
+  <li>直径30 mmの砂利が、強い流れでは一部浮いて運ばれる計算になっています。浮き始める強さ（摩擦速度が沈む速さの約0.4倍）は van Rijn（1984）の目安と合いますが、浮く量の式（Garcia と Parker、1991）は砂で作られたもので、砂利では確かめられていません。</li>
+</ul>
+</main>
+<script type="module" src="src/linked-lab.js"></script>
+</body>
+</html>
