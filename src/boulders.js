@@ -201,7 +201,7 @@ export class Boulders {
   /** 3, 4. 水の中では砂利にたたかれて欠け、乾いた所では風化して、小さくなる */
   wear(time) {
     const B = this.bedrock, s = B.sediment, w = s.water, { h, row, ny, dx } = w, area = dx * dx, W = this.world;
-    const falls = W.processes.find((p) => p.blow && p !== B), last = SIZES.length - 1, years = time / YEAR;
+    const falls = W.processes.find((p) => p.blow && p !== B), last = SIZES.length - 1, years = time / W.flood / YEAR; // 風化は暦の時計
     const fine = B.debris, n = this.n;
     for (let y = 0; y < ny; y++) {
       for (let x = 0, i = w.at(0, y); x < w.nx; x++, i++) {

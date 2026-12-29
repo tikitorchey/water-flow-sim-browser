@@ -45,6 +45,7 @@
     <h3 id="rockLabel">岩</h3><div class="seg" id="rocks" role="group" aria-labelledby="rockLabel"></div>
     <h3 id="supplyLabel">送る砂利（1秒あたり。砂も同じ量、泥は半分）</h3><div class="seg" id="supplies" role="group" aria-labelledby="supplyLabel"></div>
     <h3 id="hasteLabel">岩の早回し（土砂の20倍に、さらに掛ける）</h3><div class="seg" id="hastes" role="group" aria-labelledby="hasteLabel"></div>
+    <h3 id="floodLabel">洪水の割合（1年のうち洪水が流れている割合）</h3><div class="seg" id="floods" role="group" aria-labelledby="floodLabel"></div>
     <h3 id="wallLabel">谷の壁</h3><div class="seg" id="walls" role="group" aria-labelledby="wallLabel"></div>
     <h3 id="dropLabel">滝（段で水が宙に飛ぶか）</h3><div class="seg" id="drops" role="group" aria-labelledby="dropLabel"></div>
     <h3 id="hillLabel">斜面と雨</h3><div class="seg" id="hills" role="group" aria-labelledby="hillLabel"></div>
@@ -53,7 +54,8 @@
     <h3 id="modeLabel">色分け</h3><div class="seg" id="modes" role="group" aria-labelledby="modeLabel"></div>
     <div class="seg"><button id="play">止める</button><button id="again">最初から</button></div>
     <dl>
-      <div><dt>岩にとっての経過</dt><dd id="years">0年</dd></div>
+      <div><dt>経過（暦）</dt><dd id="date">0年</dd></div>
+      <div><dt>洪水が流れた年数（岩の時間）</dt><dd id="years">0年</dd></div>
       <div><dt>いちばん深く削れた所</dt><dd id="deepest">–</dd></div>
       <div><dt>削れた岩</dt><dd id="removed">–</dd></div>
       <div><dt>谷の幅（平均）</dt><dd id="width">–</dd></div>
@@ -96,7 +98,7 @@
 <p>塊がはがれ始める流れは、塊の重さ・浮力・上面を引きずる力・出っ張りに当たる流れの力のモーメントで決めます（Lamb と Dietrich、2009 と同じ形）。段の縁を流れ落ちる水の深さは限界水深の0.715倍（Rouse、1936）、川底近くの流速の揺らぎは摩擦速度の約2倍（Nezu と Nakagawa、1993）です。塊の大きさ（硬い岩 1.5 m×0.6 m、軟らかい岩 0.3 m×0.15 m）は仮の値です。</p>
 <p>「滝」「峡谷」「段丘」「砂利が多すぎると削れない」「谷が横に広がる」「滝が下がる」という処理はありません。岩が欠ける量は、岩の実験室で1粒ずつの計算と2割以内で合うことを確かめた Sklar と Dietrich（2004）の式です。砂利を1粒ずつ追うと数 km の谷には重すぎるので、その平均の結果を、土砂の計算と同じマスで使っています。</p>
 <p>壁に当たる勢いは、川底近くの乱れの横向きの強さ（Nezu と Nakagawa、1993 の実測で摩擦速度の1.63倍）と、跳ねる砂利の速さと高さ（Sklar と Dietrich、2004）から求めました。係数は調整していません。軟らかい岩では、壁の足元は川底がむき出しのときの削れ方の5分の1ほどの速さでえぐれます。ひさしが折れる長さは、片持ちの岩の根元の引張応力（岸の片持ち崩れ、Thorne と Tovey、1981）で決めます。岩の塊の強さは、割れ目の多さ（GSI）から Hoek–Brown の式（Hoek ら、2002）で求めます。「ふつう」の軟らかい岩では、高さ10 mの壁は足元が2.4 mえぐれると折れます。</p>
-<p>岩は土砂よりずっとゆっくり変わるので、岩だけをさらに早回ししています。1000倍までは、倍率を3倍変えても谷底の高さは0.7 mほどしか変わりません。谷の幅は、1000倍と3000倍で1割ほど変わります。崩れた壁の岩も早回しのぶん多く出るので、そのまま全部を川に入れると、川が受け取る砂利は実際の何千倍にもなり、谷底が埋まってしまいます。そこで、土砂の時間に見合う分だけを川に入れ、残りは早回しで飛ばした時間の間に川が運び去ったとみなしています。3000倍にすると、上流の掘り込みが1.5 mほど浅くなります。経過年数は、この洪水が一年中続いた場合の年数です。実際の川は洪水のときにしか削らないので、本当の年数はこれより何十倍も長くなります。</p>
+<p>岩は土砂よりずっとゆっくり変わるので、岩だけをさらに早回ししています。1000倍までは、倍率を3倍変えても谷底の高さは0.7 mほどしか変わりません。谷の幅は、1000倍と3000倍で1割ほど変わります。崩れた壁の岩も早回しのぶん多く出るので、そのまま全部を川に入れると、川が受け取る砂利は実際の何千倍にもなり、谷底が埋まってしまいます。そこで、土砂の時間に見合う分だけを川に入れ、残りは早回しで飛ばした時間の間に川が運び去ったとみなしています。3000倍にすると、上流の掘り込みが1.5 mほど浅くなります。実際の川は洪水のときにしか削りません。「洪水の割合」で、1年のうち洪水が流れている割合を決めます。川・滝・塊のはがれ・大岩の転がりは洪水が流れた時間だけ進み、雨と風化は洪水の間も含めた暦の時間で進みます。1割は、実際の川201本の中央値です（Hayden et al., 2021）。「一年中」にすると 0.0.8 までと同じで、雨と風化が川に比べて10倍ほど遅くなります。</p>
 
 <h2>答え合わせ</h2>
 <p>お使いの端末で計算し直しています。全部で10秒ほどかかります。</p>

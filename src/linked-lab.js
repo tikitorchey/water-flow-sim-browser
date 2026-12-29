@@ -10,7 +10,7 @@ const COLORS = [[224, 123, 57], [239, 210, 122], [154, 134, 216]]; // 砂利・�
 const SOFT = [125, 114, 99], HARD = [160, 80, 58], WATER = [70, 165, 190], BOULDER = [196, 192, 184];
 /** 実験の石の削れやすさ（Attal & Lavé, 2006 の表1、1 kmあたりの重さの減り）と、一般的な引張強度の目安 */
 const STONES = { 1: '片岩・軟らかい砂岩 1.7〜31%', 2: '片岩・軟らかい砂岩 1.7〜31%', 5: '石灰岩 0.5〜2.6%、片麻岩 0.4〜1.4%', 10: '花崗岩 0.4%', 20: '珪岩 0.15%' };
-const state = { rock: 'layers', supply: 0.05, haste: 1000, walls: true, falls: true, slopes: true, blocks: true, gsi: 50, mode: 'surface', playing: true, section: 50 };
+const state = { rock: 'layers', supply: 0.05, haste: 1000, flood: 0.1, walls: true, falls: true, slopes: true, blocks: true, gsi: 50, mode: 'surface', playing: true, section: 50 };
 let latest = null, start = null, hard = null;
 
 function choose(box, options, key, change) {
@@ -33,13 +33,14 @@ function play(on) {
 }
 const restart = () => {
   start = null; hard = null;
-  valley.postMessage({ type: 'start', rock: state.rock, supply: state.supply, rockHaste: state.haste, walls: state.walls, falls: state.falls, slopes: state.slopes, blocks: state.blocks, gsi: state.gsi });
+  valley.postMessage({ type: 'start', rock: state.rock, supply: state.supply, rockHaste: state.haste, flood: state.flood, walls: state.walls, falls: state.falls, slopes: state.slopes, blocks: state.blocks, gsi: state.gsi });
   $('note').textContent = ROCKS[state.rock].note + '。';
   play(true);
 };
 choose('rocks', Object.entries(ROCKS).map(([id, r]) => [id, r.name]), 'rock', restart);
 choose('supplies', [[0.01, '少ない 0.01 m³'], [0.05, '中くらい 0.05 m³'], [0.15, '多い 0.15 m³']], 'supply', restart);
 choose('hastes', [[300, '300倍'], [1000, '1000倍'], [3000, '3000倍（粗い）']], 'haste', restart);
+choose('floods', [[1, '一年中（0.0.8）'], [0.1, '1割（実際の川の中央値）'], [0.03, '3%']], 'flood', restart);
 choose('walls', [[true, '崩れる'], [false, '崩れない（0.0.2）']], 'walls', restart);
 choose('drops', [[true, '水が宙に飛ぶ'], [false, '飛ばない（0.0.3）']], 'falls', restart);
 choose('hills', [[true, '風化し、雨が流す'], [false, '変わらない（0.0.6）']], 'slopes', restart);
@@ -180,6 +181,7 @@ valley.onmessage = ({ data }) => {
   if (data.type === 'start') { start = data.start; hard = data.hard; return; }
   latest = data;
   requestAnimationFrame(() => { draw(); valley.postMessage({ type: 'drawn' }); });
+  $('date').textContent = `${data.date < 1000 ? data.date.toFixed(1) : (data.date / 1e4).toFixed(2) + '万'}年`;
   $('years').textContent = `${data.years.toFixed(1)}年`;
   $('deepest').textContent = `${data.deepest.toFixed(1)} m`;
   $('removed').textContent = `${amount(data.removed + (data.walls ? data.walls.chipped + data.walls.fallen + data.walls.slid : 0) + (data.drops ? data.drops.removed + data.drops.fallen : 0) + (data.hills ? data.hills.weathered + data.hills.faced + data.hills.fallen : 0))} m³`;
