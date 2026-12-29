@@ -97,13 +97,14 @@ export const surface = (x, y) => TOP - y * DX * SLOPE + Math.min(6, Math.abs(x -
  * @param {number} o.supply 送る砂利（m³/秒）。砂は同じ量、泥はその半分を送る
  * @param {number} [o.haste] 土砂の早回し
  * @param {number} [o.rockHaste] 岩だけにかける、さらなる早回し
+ * @param {number} [o.flood] 洪水の割合（world.js）。1年のうち洪水が流れている割合。1 なら洪水が一年中続く（0.0.8 まで）
  * @param {object|null} [o.walls] 谷の壁の計算（walls.js）の設定。null なら壁は崩れない（0.0.2 と同じ）
  * @param {object|null} [o.falls] 滝と滝つぼの計算（falls.js）の設定。null なら水は宙に飛ばない（0.0.3 と同じ）
  * @param {object|null} [o.slopes] 斜面と雨の計算（slopes.js）の設定。null なら斜面は変わらない（0.0.6 と同じ）
  * @param {object|null} [o.pluck] 塊がはがれる計算（pluck.js）の設定。null なら塊ははがれない（0.0.7 と同じ）
  * @param {object|null} [o.boulders] 大岩の計算（boulders.js）の設定。null なら崩れた岩はすぐ砂利・砂・泥になる（0.0.7 と同じ）
  */
-export function createValley({ rock = 'layers', flow = 40, supply = 0.05, haste = 20, rockHaste = 2000, toughness, walls = {}, falls = {}, slopes = {}, pluck = {}, boulders = {} } = {}) {
+export function createValley({ rock = 'layers', flow = 40, supply = 0.05, haste = 20, rockHaste = 2000, flood = 1, toughness, walls = {}, falls = {}, slopes = {}, pluck = {}, boulders = {} } = {}) {
   const shape = ROCKS[rock].surface ?? surface;
   const bed = Float64Array.from({ length: NX * NY }, (_, i) => shape(i % NX, (i / NX) | 0));
   const wall = { type: 'wall' };
@@ -111,7 +112,7 @@ export function createValley({ rock = 'layers', flow = 40, supply = 0.05, haste 
   const sediment = new Sediment(water, { grains: GRAINS, rock: bed, haste });
   // 割れ目の多さは、谷の壁と滝の裏の壁で同じにする
   const strata = ROCKS[rock].strata(walls?.gsi ?? 50);
-  const bedrock = new Bedrock(sediment, { strata, haste: rockHaste, toughness });
+  const bedrock = new Bedrock(sediment, { strata, haste: rockHaste, toughness, flood });
   const drops = falls ? new Falls(bedrock, falls) : null;
   const sides = walls ? new Walls(bedrock, walls) : null;
   const hills = slopes ? new Slopes(bedrock, slopes) : null;
