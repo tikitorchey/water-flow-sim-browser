@@ -32,7 +32,7 @@ function frame() {
   for (let y = 5; y < ny - 5; y++) for (let x = 0; x < nx; x++) if (cut[y * nx + x] > 1) wide++;
   self.postMessage({
     type: 'frame', nx, ny, dx: scene.dx, depth, thick, ground, cut, hard, mix, deepest,
-    flood: s.age, years: r.time / 3.156e7, slowed: r.slowed, removed: r.removed, ledger: scene.world.ledger(),
+    flood: s.age, years: r.time / 3.156e7, date: scene.world.date / 3.156e7, slowed: r.slowed, removed: r.removed, ledger: scene.world.ledger(),
     width: (wide * scene.dx) / (ny - 10),
     walls: W && { falls: W.falls, fallen: W.fallen, chipped: W.chipped, slips: W.slips.length, slid: W.slid },
     hills: scene.slopes && { weathered: scene.slopes.weathered, faced: scene.slopes.faced, fallen: scene.slopes.fallen, falls: scene.slopes.falls, toRiver: scene.slopes.crept + scene.slopes.washed },

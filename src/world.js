@@ -6,6 +6,9 @@
 //   2. 岩の時計。岩は土砂よりさらに haste 倍速く変える。1回に岩が下がりすぎるときは、早回しを自動で緩める（slowed）
 //   3. 岩の高さの書き換え。欠けた岩を水の中の粒にする lower と、崩れた岩を川底に積もらせる deliver
 //   4. 粒の収支。土砂の収支に、各計算が岩から生んだ粒と、早回しの間に川が運び去ったとみなした粒を足す
+//   5. 暦の時計。水の計算はいつも洪水を流している。実際の川が洪水を流すのは1年のうち flood の割合だけなので、
+//      洪水の時間 ÷ flood が暦の時間になる（洪水の割合、Paola et al., 1992。実際の川で中央値 0.1、Hayden et al., 2021）。
+//      川・滝・塊のはがれ・大岩の転がりは洪水の時間で、雨と風化（slopes.js、乾いた大岩）は暦の時間で動く
 // 登録した計算は、土砂を動かすたびに登録した順に1回ずつ動く。各計算は act(dt) を持ち、
 // 粒の収支のために made（岩から生んだ粒）と away（運び去ったとみなした粒）を粒ごとの配列で持つ。
 // 前の回に岩をいちばん速く下げた速さ（m/秒、早回し前）を fastest に置くと、早回しを緩めるときに使われる。
@@ -19,9 +22,11 @@ export class World {
    * @param {Strata|number|((x:number, y:number, z:number) => number)} o.strata 地層モデル。数か関数なら、高さで強さだけを決める前からの書き方
    * @param {number} [o.haste] 岩を変える速さの、土砂に対するさらなる早回し
    * @param {number} [o.most] 1回に岩を下げる深さの上限（m）。超えそうなときは早回しを自動で下げる
+   * @param {number} [o.flood] 洪水の割合。1年のうち、川が水の計算の洪水を流している時間の割合（0〜1）。1 なら洪水が一年中続く（0.0.8 まで）
    */
-  constructor(sediment, { strata, haste = 1, most = 0.02 }) {
-    Object.assign(this, { sediment, water: sediment.water, haste, most });
+  constructor(sediment, { strata, haste = 1, most = 0.02, flood = 1 }) {
+    if (!(flood > 0 && flood <= 1)) throw new Error('洪水の割合は 0 より大きく 1 以下');
+    Object.assign(this, { sediment, water: sediment.water, haste, most, flood });
     this.strata = Strata.from(strata);
     this.time = 0; // 岩にとっての経過時間（秒、早回し後）
     this.slowed = 1; // 直近の回で、早回しを何分の1にしたか
@@ -35,8 +40,14 @@ export class World {
   /** マス番号 i の、高さ z にある岩の種類 */
   rockAt(i, z) { const st = this.water.stride; return this.strata.rockAt((i % st) - 2, ((i / st) | 0) - 2, z); }
 
-  /** 水の時間 dt の間に、岩にとって進む時間（秒） */
+  /** 水の時間 dt の間に、岩にとって進む時間（秒、洪水の時間） */
   span(dt) { return dt * this.haste * this.sediment.haste * this.slowed; }
+
+  /** 水の時間 dt の間に進む暦の時間（秒）。洪水と洪水の間の時間も含む。雨と風化はこの時計で動く */
+  calendar(dt) { return this.span(dt) / this.flood; }
+
+  /** 暦の経過時間（秒） */
+  get date() { return this.time / this.flood; }
 
   /**
    * この回の早回しを決め、岩の時計を進める。deepest は、早回しを緩めないときにこの回で岩がいちばん深く下がる量（m）。

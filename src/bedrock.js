@@ -46,8 +46,8 @@ export class Bedrock {
    * @param {number[]} [o.debris] 欠けた岩と砂利が、どの粒になるかの割合。省くといちばん細かい粒
    * @param {number} [o.most] 1回に岩を下げる深さの上限（m、基盤を作るときだけ）。超えそうなときは早回しを自動で下げる
    */
-  constructor(base, { strata, strength, haste = 1, toughness = 10e6, debris, most = 0.02 } = {}) {
-    const world = base instanceof World ? base : new World(base, { strata: strata ?? strength, haste, most });
+  constructor(base, { strata, strength, haste = 1, toughness = 10e6, debris, most = 0.02, flood = 1 } = {}) {
+    const world = base instanceof World ? base : new World(base, { strata: strata ?? strength, haste, most, flood });
     const sediment = world.sediment;
     Object.assign(this, { world, sediment, toughness });
     const { grains } = sediment, n = grains.length;

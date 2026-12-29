@@ -2,7 +2,7 @@
 //
 // 水の計算（water.js）は川と滝つぼの水を解く。川から上の斜面や崖、台地の上は水につかっていないので、
 // そこで起きることを、雨と山の計算（upland.js）と斜面の計算（landslide.js）で確かめた法則で受け持つ。
-// 岩の時計で every 秒ごとにまとめて動かす（斜面の変化は川よりずっと遅い）。
+// 暦の時計（world.js）で every 秒ごとにまとめて動かす（斜面の変化は川よりずっと遅い）。雨と風化は洪水の間も止まらない。
 //
 // 書いてある法則
 //   1. 上を向いた岩は風化して土になる。土が厚いほど、下の岩は風化しにくい。
@@ -54,7 +54,7 @@ export class Slopes {
    * @param {number} [o.creep] 土のずり落ちやすさ D（m²/年）
    * @param {number} [o.steepest] 土のずり落ちが急に速くなる限界の勾配 Sc
    * @param {number} [o.softSoil] 土は、雨と山の計算の岩の何倍削れやすいか
-   * @param {number} [o.every] まとめて動かす間隔（岩にとっての秒）
+   * @param {number} [o.every] まとめて動かす間隔（暦の秒）
    * @param {number[]} [o.regolith] 風化した岩がなる粒の割合。岩の種類に regolith がないときに使う。省くと、いちばん粗い粒を除いて等分
    * @param {number[]} [o.rubble] 崖が折れて落ちた岩がなる粒の割合。岩の種類に rubble がないときに使う
    */
@@ -86,8 +86,8 @@ export class Slopes {
     this.crept = 0; // 土のずり落ちで川に入った土（m³）
     this.washed = 0; // 雨水が川まで運んだ土（m³）
     this.touched = new Uint8Array(size); // 前に動かしてから、一度でも水が来たマス
-    this.pending = 0; // まだ動かしていない岩の時間（秒）
-    this.time = 0; // 動かした岩の時間（秒）
+    this.pending = 0; // まだ動かしていない暦の時間（秒）
+    this.time = 0; // 動かした暦の時間（秒）
     this.world.add(this);
   }
 
@@ -95,7 +95,7 @@ export class Slopes {
     // 水のふちのマスは、ぬれたり乾いたりをくり返す。一度でも水が来たマスは、次に動かすまで川として扱う
     const w = this.bedrock.sediment.water, { h, row, ny } = w, touched = this.touched;
     for (let y = 0; y < ny; y++) for (let x = row.lo[y], i = w.at(x, y); x <= row.hi[y]; x++, i++) if (h[i] > DRY) touched[i] = 1;
-    this.pending += this.world.span(dt);
+    this.pending += this.world.calendar(dt);
     if (this.pending < this.every) return;
     const years = this.pending / YEAR;
     this.pending = 0;
