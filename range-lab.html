@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>山脈の実験室</title>
+<meta name="claude:search" content="隆起する山地を雨と川が刻み、運ばれた砂礫が山すそや海岸の平野に積もる様子を、約26 km×18 kmの広さで数十万年回して立体で見る実験ページ。海面を下げると川が谷を刻み、戻すと谷が埋まる。地形シミュレーション、侵食、堆積、隆起、海面変動、SPACE。">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<link rel="stylesheet" href="lab.css">
+<style>
+  #view { position: relative; margin-top: 12px; }
+  #land { display: block; width: 100%; height: min(62vh, 560px); border-radius: 12px; background: var(--panel); cursor: grab; }
+  #land:active { cursor: grabbing; }
+  #zoom { position: absolute; right: 10px; top: 10px; display: flex; gap: 6px; }
+  #zoom button { width: 44px; padding: 0; font-size: 20px; }
+  #controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 0 24px; margin-top: 12px; }
+  #facts { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin: 14px 0 10px; }
+  #laws ul { margin: 8px 0 0; }
+  @media (max-width: 760px) { #land { height: 48vh; } }
+</style>
+</head>
+<body>
+<main>
+<h1>山脈の実験室</h1>
+<p>広い範囲を粗いマスで解く計算です。約26 km×18 km、1マス160 mで、平らな海岸の土地が北ほど速く隆起し、雨と川が刻んでいきます。南の縁が海です。高さは3倍に引き伸ばしています。</p>
+<div id="view">
+  <canvas id="land" tabindex="0" role="img" aria-label="計算中の山地を斜め上から見た立体。矢印キーで回せます"></canvas>
+  <div id="zoom"><button id="near" aria-label="近づく">＋</button><button id="far" aria-label="離れる">−</button></div>
+</div>
+<div class="key" id="legend"></div>
+<p id="probe">地形に触れると、その場所の値が出ます。横になぞると回ります。</p>
+<dl id="facts"></dl>
+<div id="controls"></div>
+<div class="seg"><button id="play">止める</button><button id="again">最初から</button></div>
+
+<h2>書いてある法則</h2>
+<div id="laws">
+  <ul>
+    <li>雨水は低い方へ流れて集まる。くぼ地は水で満ちてから、いちばん低い縁を越えて流れ出る。</li>
+    <li>川は、流れの強さ（集めた水と勾配）に応じて、積もった砂礫を巻き上げ、むき出しの岩を削る。砂礫が厚いほど、下の岩は守られる。</li>
+    <li>川が運んでいる土砂は、濃さに比例して沈む。濃さは「運んでいる土砂 ÷ 流れている水」。</li>
+    <li>湖に流れ込んだ土砂は、湖の水面の高さまで沈む。埋まれば先へ運ばれる。</li>
+    <li>岩は風化して土になり、土は低い方へずり落ちる。岩の削れにくさと風化の速さは、地層（泥岩と砂岩が交互に重なり、北へ傾く）から引く。</li>
+    <li>地面は北の縁で速く、海岸へ向かってゆっくりになる速さで隆起する。海の高さは押した時から動かせる。</li>
+  </ul>
+</div>
+<p>「扇状地」「三角州」「段丘」「谷」という処理はありません。どのマスも同じ式で解き、運びきれない所に積もります。</p>
+
+<h2>計算の重さ</h2>
+<p>1回の計算（100年）は、Node.js の1つのCPUで約0.05秒です。高さを陰に解くので、1回に500年進めても100年のときと結果がほぼそろいます（10万年後の平均の高さの差が2%ほど）。細かいマス（8 m）の谷を窓として入れる計算は、重いのでこのページでは動かしていません（README の「広い範囲」）。</p>
+
+<h2>まだ表せないこと</h2>
+<ul>
+  <li>雨は場所によらず同じです。山に雨が多く降ること（地形性の雨）は入っていません。</li>
+  <li>海に出た土砂は消えます。海の中の地形（三角州の前の斜面、大陸棚）はまだありません。海面を下げても、海岸線は南の縁のままです。</li>
+  <li>砂礫の粒の大きさは1種類です。細かい泥の2割は、削れたその場で海まで流れ去るとしています。</li>
+  <li>沈みやすさ（G = 1）、砂礫が岩を守る厚さ（1 m）、砂礫の巻き上げやすさ（岩の10倍）は仮の値です。</li>
+</ul>
+</main>
+<script type="module" src="src/range-lab.js"></script>
+</body>
+</html>

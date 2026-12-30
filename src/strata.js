@@ -59,11 +59,13 @@ export class Strata {
    * @param {number} [o.base] いちばん下の層の下面の高さ（m、原点で）。それより下は、いちばん下の層の岩
    * @param {[number, number]} [o.dip] 層の傾き [東向き, 南向き]（m/m）
    * @param {number} [o.dx] マスの大きさ（m）。rockAt にマスの番号を渡すため
+   * @param {[number, number]} [o.origin] マス (0, 0) の位置（m）。広い範囲の一部を細かいマスで解くとき、同じ地層を共有するため
    */
-  constructor({ rocks, layers, base = 0, dip = [0, 0], dx = 1 }) {
+  constructor({ rocks, layers, base = 0, dip = [0, 0], dx = 1, origin = [0, 0] }) {
     this.rocks = Object.fromEntries(Object.entries(rocks).map(([id, r]) => [id, { id, ...DEFAULTS, ...r }]));
     this.dip = dip;
     this.dx = dx;
+    this.origin = origin;
     this.list = layers.map(([id]) => {
       const r = this.rocks[id];
       if (!r) throw new Error(`岩の種類がない: ${id}`);
@@ -98,16 +100,29 @@ export class Strata {
     return s;
   }
 
+  /**
+   * 同じ地層を、別のマスの大きさ dx（m）と原点 origin（m）で引く地層モデル。岩の種類と層の並びは共有する。
+   * 広い範囲を粗いマスで、その一部を細かいマスで解くとき、両方が同じ地層を見るために使う
+   */
+  view(dx, origin = [0, 0]) {
+    const v = Object.create(Strata.prototype);
+    Object.assign(v, this, { dx, origin, masses: this.masses });
+    return v;
+  }
+
+  /** 原点のずれによる、層の境の高さのずれ（m） */
+  get offset() { return (this.origin?.[0] ?? 0) * this.dip[0] + (this.origin?.[1] ?? 0) * this.dip[1]; }
+
   /** マス (x, y) の高さ z（m）にある岩の種類 */
   rockAt(x, y, z) {
-    const at = z - (x * this.dip[0] + y * this.dip[1]) * this.dx, tops = this.tops, n = tops.length;
+    const at = z - (x * this.dip[0] + y * this.dip[1]) * this.dx - this.offset, tops = this.tops, n = tops.length;
     for (let k = 0; k < n - 1; k++) if (at < tops[k]) return this.list[k];
     return this.list[n - 1];
   }
 
   /** マス (x, y) の柱での各層 [岩の種類, 下面, 上面]（m）。いちばん下と上の層は、それぞれ下と上へ無限に続く */
   column(x, y) {
-    const shift = (x * this.dip[0] + y * this.dip[1]) * this.dx;
+    const shift = (x * this.dip[0] + y * this.dip[1]) * this.dx + this.offset;
     return this.list.map((r, k) => [r, k === 0 ? -Infinity : this.tops[k - 1] + shift, k === this.list.length - 1 ? Infinity : this.tops[k] + shift]);
   }
 
