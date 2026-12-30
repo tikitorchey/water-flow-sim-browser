@@ -5,11 +5,13 @@
 //     1. 窓の外のマスから窓へ流れ込む水と土砂を、そのマスごとに、窓の縁のいちばん低い所へ水源として入れる。
 //        水量は「集水面積 × 雨の流出量 ÷ 洪水の割合」（洪水の間に1年分の水が流れる。hydraulics と同じ考え方）、
 //        土砂は粗い計算がそのマスから出す土砂を、洪水の時間で割る。
-//     2. 窓の縁（細かいマスの外周1列）の高さは、粗い計算の高さを補間した値にする。窓から水が出ていく縁では、
-//        これが川の下流端の高さ（侵食基準面）になり、粗い計算の下流が下がれば、窓の中の川も削り込む。
+//     2. 窓の縁（細かいマスの外周1列）の高さは、縁のすぐ外の粗いマスの高さを、縁に沿って補間した値にする。
+//        窓から水が出ていく縁では、これが川の下流端の高さ（侵食基準面）になり、粗い計算の下流が下がれば、窓の中の川も削り込む。
 //     3. 窓の中も、粗い計算と同じ速さで隆起する。
 //   細かい → 粗い
-//     4. 窓の中の粗いマスの高さと堆積物の厚さは、細かいマスの平均で置き換える。
+//     4. 窓の中の粗いマスの高さは、そのマスの中のいちばん低い細かいマス（川筋）にする。粗いマスの高さは、
+//        水の行き先を決めるのに使うからで、平均にすると、谷底より高い「せき」になって上流に湖ができる。
+//        体積は細かい計算の側で数え（volume()）、粗いマスの高さからは数えない。堆積物の厚さは平均。
 //     5. 窓から出ていく土砂は、体積の収支から決める: 流れ込んだ土砂 + 隆起した体積 + 窓の中で減った体積。
 //        これを、窓から水が出ていく先の粗いマスへ、出ていく水の割合で渡す。
 //        細かい計算の中の早回し（土砂と岩の時計のずれ、world.js）にかかわらず、粗い計算の体積は保たれる。
@@ -76,6 +78,7 @@ export class Nest {
     for (let y = y0; y < y0 + rows; y++) for (let x = x0; x < x0 + cols; x++) { const k = y * range.nx + x; this.cells.push(k); range.frozen[k] = 1; }
     // 細かいマスの中心の、粗い計算での位置（マス単位、粗いマスの中心が整数）
     const ground = this.sample(range.z), soil = this.sample(range.soil);
+    this.carve(ground);
     const rock = ground.map((g, i) => g - soil[i] + 0.02 * frac(Math.sin(i * 12.9898) * 43758.5453));
     const strata = range.strata.view(dx, [x0 * C + dx / 2, y0 * C + dx / 2]);
     this.patch = createPatch({ nx, ny, dx, rock, loose: soil, strata, flood, ...patch });
@@ -84,6 +87,34 @@ export class Nest {
     this.lifted = this.taken = this.released = this.short = 0; // 窓の隆起・受け取った土砂・渡した土砂・足りなかった分（m³）
     this.time = 0;
     this.feedback();
+  }
+
+  /**
+   * 補間した地面に、粗い計算の川筋を刻む。補間だけでは、マス1つの幅の谷底がならされて、川がとぎれる。
+   * 窓の中か、窓へ流れ込むマスから、流れていく先のマスへ、中心どうしを結ぶ線の上の細かいマスを、両端の高さを結ぶ線まで下げる
+   */
+  carve(ground) {
+    const { range: r, x0, y0, ratio, nx, ny } = this;
+    r.route();
+    const inside = (k) => { const x = k % r.nx, y = (k / r.nx) | 0; return x >= x0 && x < x0 + this.cols && y >= y0 && y < y0 + this.rows; };
+    const line = (a, b) => {
+      const ax = ((a % r.nx) - x0 + 0.5) * ratio, ay = (((a / r.nx) | 0) - y0 + 0.5) * ratio, bx = ((b % r.nx) - x0 + 0.5) * ratio, by = (((b / r.nx) | 0) - y0 + 0.5) * ratio;
+      const steps = Math.ceil(Math.hypot(bx - ax, by - ay) * 2) + 1;
+      for (let q = 0; q <= steps; q++) {
+        const t = q / steps, cx = Math.floor(ax + (bx - ax) * t), cy = Math.floor(ay + (by - ay) * t);
+        const h = r.z[a] + (r.z[b] - r.z[a]) * t;
+        // 幅3マス。水は縦横の隣にしか流れないので、斜めの線でもとぎれないようにする
+        for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) {
+          if (x < 0 || y < 0 || x >= nx || y >= ny) continue;
+          ground[y * nx + x] = Math.min(ground[y * nx + x], h);
+        }
+      }
+    };
+    for (let k = 0; k < r.z.length; k++) {
+      if (r.first[k] < 0 || r.area[k] < 20 * r.dx ** 2) continue; // 川とみなす広さ（upland.js の channel）
+      const a = r.share[k] > 0.5 ? r.second[k] : r.first[k];
+      if (inside(k) || inside(a)) line(k, a);
+    }
   }
 
   /** 粗いマスの値 values を、細かいマスの中心へ双一次補間する */
@@ -106,15 +137,40 @@ export class Nest {
     return v * this.dx ** 2;
   }
 
-  /** 4. 窓の中の粗いマスの高さと堆積物を、細かいマスの平均にする */
+  /** 4. 窓の中の粗いマスの高さを、そのマスの中のいちばん低い細かいマス（外周を除く）に、堆積物の厚さを平均にする */
   feedback() {
-    const { range: r, patch: { water: w, sediment: s }, x0, y0, ratio } = this;
+    const { range: r, patch: { water: w, sediment: s }, x0, y0, ratio, nx, ny } = this;
     for (const k of this.cells) {
       const cx = (k % r.nx) - x0, cy = ((k / r.nx) | 0) - y0;
-      let g = 0, l = 0;
-      for (let y = cy * ratio; y < (cy + 1) * ratio; y++) for (let x = cx * ratio; x < (cx + 1) * ratio; x++) { const i = w.at(x, y); g += w.z[i]; l += s.loose(i); }
-      r.z[k] = g / ratio ** 2; r.soil[k] = l / ratio ** 2;
+      let low = Infinity, l = 0;
+      for (let y = cy * ratio; y < (cy + 1) * ratio; y++) for (let x = cx * ratio; x < (cx + 1) * ratio; x++) {
+        const i = w.at(x, y);
+        l += s.loose(i);
+        if (x > 0 && y > 0 && x < nx - 1 && y < ny - 1) low = Math.min(low, w.z[i]);
+      }
+      r.z[k] = low; r.soil[k] = l / ratio ** 2;
     }
+  }
+
+  /**
+   * 縁の細かいマス (x, y) のすぐ外にある粗いマスの高さを、縁に沿って補間する。角では2つの向きの平均。
+   * 外が計算の範囲の外なら null
+   */
+  outside(x, y) {
+    const { range: r, x0, y0, cols, rows, ratio, nx, ny } = this, z = r.z;
+    const along = (fixed, cx, horizontal) => { // fixed: 外の行（または列）、cx: 縁に沿った位置（粗いマスの中心が整数）
+      const limit = horizontal ? r.nx : r.ny;
+      const a = Math.max(0, Math.min(limit - 2, Math.floor(cx))), f = Math.min(1, Math.max(0, cx - a));
+      const v = (q) => (horizontal ? z[fixed * r.nx + q] : z[q * r.nx + fixed]);
+      return (1 - f) * v(a) + f * v(a + 1);
+    };
+    const got = [];
+    const cx = x0 + (x + 0.5) / ratio - 0.5, cy = y0 + (y + 0.5) / ratio - 0.5;
+    if (y === 0 && y0 > 0) got.push(along(y0 - 1, cx, true));
+    if (y === ny - 1 && y0 + rows < r.ny) got.push(along(y0 + rows, cx, true));
+    if (x === 0 && x0 > 0) got.push(along(x0 - 1, cy, false));
+    if (x === nx - 1 && x0 + cols < r.nx) got.push(along(x0 + cols, cy, false));
+    return got.length ? got.reduce((a, b) => a + b, 0) / got.length : null;
   }
 
   /**
@@ -163,12 +219,12 @@ export class Nest {
       if (s.outlets) for (const [i, level] of s.outlets) s.outlets.set(i, level + up);
       this.lifted += up * this.nx * this.ny * this.dx ** 2;
     }
-    // 2. 縁: 窓の中の粗いマス（細かい平均）と外の粗いマスの補間。外周の細かいマスは、粗いマスの境のすぐ内側にある
-    const level = this.sample(r.z);
+    // 2. 縁: すぐ外の粗いマスの高さ。堆積物は残し、岩の高さで合わせる（縁の岩は、細かい計算では削れない）
     if (!s.outlets) s.fixOutlets();
     for (const [x, y] of this.ring) {
-      const i = w.at(x, y), h = level[y * this.nx + x];
-      // 縁の高さを決める。堆積物は残し、岩の高さで合わせる（縁の岩は、細かい計算では削れない）
+      const h = this.outside(x, y);
+      if (h == null) continue;
+      const i = w.at(x, y);
       s.rock[i] = h - s.loose(i);
       s.settle(i);
       s.outlets.set(i, w.z[i]);

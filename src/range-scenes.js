@@ -31,7 +31,8 @@ export function folded({ soft = 120, hard = 50, dip = -0.04 } = {}) {
 export const RANGE = {
   nx: 160, ny: 112, dx: 160, // 25.6 km × 17.9 km
   uplift: 2e-3, // 山の中ほどの隆起（m/年）。日本の山地で 1〜4 mm/年ほど
-  coast: 0.82, // 南の縁から何割の所まで隆起するか（その先は平野と海岸）
+  coast: 0.82, // 北の縁から何割の所まで隆起するか（その先は平野と海岸）
+  taper: 0.5, // 隆起の帯のうち、北から何割までが同じ速さか（その先は0へ向かってなめらかに遅くなる）。1 なら帯の終わりまで同じ速さ
   rain: 1.5, runoff: 0.65, // 年1.5 m の雨のうち65%が川へ（slopes.js と同じ）
   flood: 0.1, // 洪水の割合（world.js）。川の式の「水が流れている時間の割合」と同じもの
 };
@@ -41,16 +42,16 @@ export const RANGE = {
  * @param {object} [o] RANGE の値を上書きする。base は海面の高さ（数か、年の関数）
  */
 export function createRange(o = {}) {
-  const { nx, ny, dx, uplift, coast, rain, runoff, flood, seed = 7, base = 0, strata = folded(), settle = 1, height } = { ...RANGE, ...o };
+  const { nx, ny, dx, uplift, coast, taper, rain, runoff, flood, seed = 7, base = 0, strata = folded(), settle = 1, height } = { ...RANGE, ...o };
   const bump = waves(seed);
   const ground = height ?? Float64Array.from({ length: nx * ny }, (_, i) => {
     const x = (i % nx) * dx, y = ((i / nx) | 0) * dx;
     return 5 + 20 * (1 - y / (ny * dx)) + 0.5 * bump(x, y) + 0.2 * dice(seed + i)();
   });
-  // 北の縁（山の背）から半ばまでは同じ速さ、その先は海岸へ向かってなめらかに0になる。下流ほど隆起が遅いので、川がせき止められることはない
+  // 北の縁（山の背）から taper までは同じ速さ、その先は海岸へ向かってなめらかに0になる。下流ほど隆起が遅いので、川がせき止められることはない
   const rise = Float64Array.from({ length: nx * ny }, (_, i) => {
     const t = ((i / nx) | 0) / (ny - 1) / coast; // 0 = 北の縁、1 = 隆起の帯の終わり
-    return t >= 1 ? 0 : t <= 0.5 ? uplift : uplift * Math.cos(((t - 0.5) / 0.5) * Math.PI * 0.5) ** 2;
+    return t >= 1 ? 0 : t <= taper ? uplift : uplift * Math.cos(((t - taper) / (1 - taper)) * Math.PI * 0.5) ** 2;
   });
   const { K, m, n } = hydraulics({ runoff: rain * runoff, wet: flood });
   return new Range({
