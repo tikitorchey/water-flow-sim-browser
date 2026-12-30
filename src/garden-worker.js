@@ -64,7 +64,7 @@ self.onmessage = ({ data }) => {
     const target = cfg.rate === Infinity ? YEAR : garden.time + elapsed * cfg.rate;
     const budget = now + (speed === 'max' ? 200 : 30);
     // 地形の早回し: 水が流れているときに目標に追いつく倍率（上限つき）
-    garden.setMorph(speed === 'watch' ? 1 : Math.max(1, Math.min(cfg.most, Math.ceil((cfg.rate / hydro) * 1.2))));
+    garden.request(speed === 'watch' ? 1 : Math.max(1, Math.min(cfg.most, Math.ceil((cfg.rate / hydro) * 1.2))));
     let flowed = 0, t0 = performance.now();
     while (garden.time < target && performance.now() < budget && !garden.over) {
       const before = garden.book.flowing;

@@ -38,11 +38,23 @@ test('お庭: 水も土も増えも減りもしない（早回しを途中で変
   const g = new Garden(), s = g.sediment;
   const soil = () => s.ledger().reduce((a, k) => a + k.bed + k.water + k.out, 0);
   const before = soil();
-  g.setMorph(10);
+  g.request(10);
   g.setSprings([{ x: 14, y: 10, rate: 0.0002 }]);
-  for (let k = 0; k < 3000; k++) { g.tick(); if (k === 1500) g.setMorph(40); }
+  for (let k = 0; k < 3000; k++) { g.tick(); if (k === 1500) g.request(40); }
   const w = g.waterLedger(), into = w.rain + w.spring, gone = w.soaked + w.evaporated + w.out + w.left;
   assert.ok(Math.abs(into - gone) / into < 1e-9, `水: 入った ${into} / 行き先 ${gone}`);
   assert.ok(Math.abs(soil() - before) / before < 1e-9, `土: ${before} → ${soil()}`);
   assert.ok(g.summary().cut > 0, '水源の下は掘れる');
+});
+
+test('お庭: 雨で流れている間は、早回しを上限で止める', () => {
+  const g = new Garden({ rainMost: 10 }), e = g.weather.events[3];
+  g.request(200);
+  g.time = e.start + 60;
+  g.tick();
+  assert.equal(g.morph, 10);
+  g.setSprings([{ x: 14, y: 10, rate: 0.00005 }]);
+  g.time = e.end + 3600;
+  for (let k = 0; k < 50 && g.weather.at(g.time) === null; k++) g.tick();
+  assert.equal(g.morph, 200);
 });

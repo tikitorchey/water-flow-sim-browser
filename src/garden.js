@@ -23,6 +23,12 @@ import { TOKYO, Weather } from './weather.js';
 /** 庭の土。泥・砂・砂利（直径 m）と割合 */
 export const SOIL = { grains: [{ size: 5e-5 }, { size: 5e-4 }, { size: 5e-3 }], mix: [0.1, 0.65, 0.25], names: ['泥', '砂', '砂利'] };
 
+/**
+ * 雨で流れている間の、地形の早回しの上限。雨の水は早回しで 1/M に縮むので、M が大きいと、
+ * しみ込みを超えた水が集まって流れになる前に雨が終わってしまう（tools/garden-year.mjs で M を変えて確かめた値）
+ */
+export const RAIN_MOST = 10;
+
 /** 1時間に mm → m/s */
 const mmPerHour = (v) => v / 1000 / 3600;
 
@@ -57,7 +63,7 @@ export class Garden {
    * @param {number} [o.infiltration] 飽和透水係数（mm/時）。締まった砂まじりの土で10 mm/時ほど
    * @param {number} [o.evaporation] 水面からの蒸発（mm/日）
    */
-  constructor({ width = 6, length = 4, dx = 0.1, seed = 1, climate = TOKYO, infiltration = 10, evaporation = 3 } = {}) {
+  constructor({ width = 6, length = 4, dx = 0.1, seed = 1, climate = TOKYO, infiltration = 10, evaporation = 3, rainMost = RAIN_MOST } = {}) {
     const nx = Math.round(width / dx), ny = Math.round(length / dx);
     Object.assign(this, { nx, ny, dx, seed });
     const { ground, rock } = layout({ nx, ny, dx });
@@ -68,7 +74,9 @@ export class Garden {
     this.weather = Weather.year(climate, seed);
     this.soak = mmPerHour(infiltration);
     this.dry = evaporation / 1000 / DAY;
-    this.morph = 1;
+    this.morph = 1; // 今の地形の早回し
+    this.want = 1; // 求められた早回し（request）
+    this.rainMost = rainMost; // 雨で流れている間の早回しの上限
     this.time = 0;
     this.springs = [];
     this.spring = new Float64Array(this.water.size); // 水源から入る速さ（m/s、マスごと）
@@ -103,6 +111,15 @@ export class Garden {
     if (m === old) return;
     for (const load of s.load) for (let i = 0; i < load.length; i++) load[i] *= old / m;
     s.haste = this.morph = m;
+  }
+
+  /** 早回しを求める。雨が降っている間と、水源がなく雨水だけが流れている間は rainMost で止める */
+  request(m) { this.want = m; }
+
+  /** 今の流れに使う早回し */
+  allowed() {
+    const rainy = this.springs.length === 0 || this.weather.at(this.time) !== null;
+    return Math.max(1, rainy ? Math.min(this.want, this.rainMost) : this.want);
   }
 
   /** 地面の上にある水の量（m³） */
@@ -187,6 +204,8 @@ export class Garden {
       this.record();
       return next - t;
     }
+    // 早回しは、土砂をまとめて動かした直後（水の時間がたまっていない時）だけ変える
+    if (this.sediment.pending === 0) this.setMorph(this.allowed());
     const m = this.morph, w = this.water, rate = this.weather.rate(t);
     this.feed(rate);
     // 雨の強さの曲がり目をまたがない。強さは刻みの間一定とみなす
