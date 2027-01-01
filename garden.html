@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>お庭</title>
+<meta name="claude:search" content="6 m×4 mの庭に水源を置き、1シム年のあいだ水と雨が土を削り、運び、積もらせる様子を立体で眺めるプロトタイプ。1年は15分で進み、早送りもできる。1年の終わりに、掘れた所と積もった所の地図と、1年の巻き戻し再生が見られる。地形シミュレーション、浅水方程式、土砂水理、しみ込み。">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<link rel="stylesheet" href="lab.css">
+<style>
+  #stage { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+  #view { position: relative; }
+  #land { display: block; width: 100%; height: min(64vh, 580px); border-radius: 12px; background: var(--panel); cursor: crosshair; }
+  #zoom { position: absolute; right: 10px; top: 10px; display: flex; gap: 6px; }
+  #zoom button { width: 44px; padding: 0; font-size: 20px; }
+  #date { font-size: 26px; font-weight: 700; line-height: 1.25; }
+  #left { margin: 2px 0 12px; }
+  #bar { height: 8px; border-radius: 4px; background: var(--panel); overflow: hidden; margin: 6px 0 14px; }
+  #bar i { display: block; height: 100%; width: 0; background: var(--water); }
+  #springs { list-style: none; padding: 0; margin: 4px 0 14px; display: grid; gap: 8px; }
+  #springs li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--ink); }
+  #springs li .seg { margin: 0; }
+  #springs button { min-height: 36px; padding: 0 10px; font-size: 14px; }
+  #facts { grid-template-columns: 1fr 1fr; }
+  #facts dd { font-size: 19px; }
+  #end { display: none; margin-top: 28px; }
+  #end.open { display: block; }
+  #diff { width: 100%; max-width: 600px; aspect-ratio: 3 / 2; display: block; border-radius: 10px; image-rendering: pixelated; background: var(--panel); }
+  #replay { width: 100%; max-width: 600px; }
+  #scale { max-width: 600px; }
+  @media (max-width: 760px) { #land { height: 48vh; } }
+</style>
+</head>
+<body>
+<main>
+<h1>お庭</h1>
+<p>6 m×4 mの庭です。地面を押して水源を置き（3つまで）、1シム年のあいだ、水と雨が土をどう削り、どこに積もらせるかを眺めます。1年は15分で進みます。奥が高く、手前の縁から水が出ていきます。高さは2倍に引き伸ばしています。</p>
+<div id="stage">
+  <div id="view">
+    <canvas id="land" tabindex="0" role="img" aria-label="庭を斜め上から見た立体。押すと水源を置けます。横になぞると回り、矢印キーでも回せます"></canvas>
+    <div id="zoom"><button id="near" aria-label="近づく">＋</button><button id="far" aria-label="離れる">−</button></div>
+    <div class="key" id="legend"></div>
+    <p id="probe">地面を押すと、そこに水源を置きます。横になぞると回ります。</p>
+  </div>
+  <div>
+    <div id="date">1シム年目 1月1日 0時</div>
+    <p id="left">1年の終わりまで 12.0 シム月</p>
+    <div id="bar"><i></i></div>
+    <div class="seg"><button id="play">始める</button><button id="again">最初から</button></div>
+    <h3 id="speedLabel">速さ</h3><div class="seg" id="speeds" role="group" aria-labelledby="speedLabel"></div>
+    <p id="pace">–</p>
+    <h3>水源</h3>
+    <ul id="springs"></ul>
+    <dl id="facts"></dl>
+  </div>
+</div>
+
+<section id="end">
+  <h2>1年の終わり</h2>
+  <p id="verdict"></p>
+  <h3 style="margin-top:14px">掘れた所と積もった所（真上から）</h3>
+  <canvas id="diff" role="img" aria-label="1年で地面が下がった所を赤、上がった所を青で塗った、庭を真上から見た地図"></canvas>
+  <div class="ends" id="scale"><span>10 cm以上掘れた</span><span>変わらない</span><span>10 cm以上積もった</span></div>
+  <h3 style="margin-top:14px">1年の巻き戻し</h3>
+  <input type="range" id="replay" min="0" max="0" value="0" aria-label="巻き戻しの日付">
+  <p id="replayDate"></p>
+</section>
+
+<h2>書いてある法則</h2>
+<ul>
+  <li>水は低い方へ流れ、マニング則と水の粘り気で遅くなる（浅水方程式）。</li>
+  <li>水が運べる土の量は、地面を引きずる力で決まる。泥・砂・砂利は、それぞれの沈む速さでしか地面に戻れない。急すぎる土は崩れる。</li>
+  <li>雨は東京の平年値（年1598 mm）をもとにした1年の暦で降る。土の上では、雨と水は1時間に10 mmまでしみ込み、それを超えた分だけが流れになる。水面は1日に3 mm蒸発する。</li>
+  <li>石は削れない。</li>
+</ul>
+<p>「溝」「扇状地」「池」という処理はありません。どれも、マスごとの水と土の法則から生まれます。</p>
+
+<h2>時間の進め方</h2>
+<ul>
+  <li>暦は1シム年＝本物の1年です。水が流れていない間（雨がなく、水源もなく、水たまりが止まっている間）は地形が変わらないので、計算を飛ばして暦だけ進めます。止まった水たまりは、しみ込みと蒸発の分だけ減らします。</li>
+  <li>水が流れている間は、水の1秒を地形の M 秒として進めます（地形の早回し。川や海岸の計算で使われる MORFAC と同じ考え方）。目標の速さに追いつくよう M を自動で上げ、速さごとに上限（15分で1年なら60倍）を置いています。</li>
+  <li>早回しをするほど、雨や水源の水の量は 1/M に縮み、地形の変わり方は M 倍になります。M が大きいと、水がたまって初めて起きること（雨水が集まって流れになる、くぼみが池になる、など）は起きにくくなります。そこで雨で流れている間は、どの速さでも M を10までに止めます。雨の間は目標の速さより遅くなります。</li>
+  <li>計算が目標の速さに追いつかないときは、暦が遅れます。画面の「実際の速さ」で分かります。</li>
+</ul>
+
+<h2>まだ表せないこと</h2>
+<ul>
+  <li>雨粒が土をはね飛ばす侵食（雨滴侵食）は入っていません。土を動かすのは流れる水だけです。</li>
+  <li>しみ込みの速さは一定です。乾いた土ほどよく吸う効果、しみ込んだ水が地下を流れてわき出す効果はありません。</li>
+  <li>草や苔、霜柱、風はありません。</li>
+  <li>1マス10 cmより細い流れの筋は表せません。</li>
+</ul>
+</main>
+<script type="module" src="src/garden-page.js"></script>
+</body>
+</html>
